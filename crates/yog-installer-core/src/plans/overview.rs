@@ -23,6 +23,8 @@ pub struct ProductView {
     pub update_available: bool,
     /// The system package manager owns this installation.
     pub apt_managed: bool,
+    /// The APT-owned upgrade downloads an official GitHub asset.
+    pub apt_from_github: bool,
     pub notes_url: Option<String>,
     /// What starts it, when installed.
     pub program: Option<String>,
@@ -37,6 +39,7 @@ pub fn products(
     installed: &[Found],
     latest: &BTreeMap<String, Release>,
     system: &dyn System,
+    apt_release: Option<&Release>,
 ) -> Vec<ProductView> {
     catalog
         .products
@@ -46,13 +49,15 @@ pub fn products(
             let newest = latest.get(&p.id);
             let item = install::Item::Product(p);
             let external = have.filter(|f| p.id == apt::IDLE && !f.managed);
-            let (latest, update_available) = if let Some(record) = external {
-                let candidate = apt::candidate(&record.version, system);
-                let update_available = candidate.is_some();
-                (candidate, update_available)
+            let (latest, update_available, apt_from_github) = if let Some(record) = external {
+                match apt::available(&record.version, apt_release, system) {
+                    Some(apt::Upgrade::Apt(version)) => (Some(version), true, false),
+                    Some(apt::Upgrade::Github(version)) => (Some(version), true, true),
+                    None => (None, false, false),
+                }
             } else {
                 let update_available = matches!((have, newest), (Some(f), Some(r)) if crate::plans::compat::compare(&r.version, &f.version).is_gt());
-                (newest.map(|r| r.version.clone()), update_available)
+                (newest.map(|r| r.version.clone()), update_available, false)
             };
             ProductView {
                 id: p.id.clone(),
@@ -62,7 +67,9 @@ pub fn products(
                 latest,
                 update_available,
                 apt_managed: external.is_some(),
-                notes_url: newest.and_then(|r| r.notes_url.clone()),
+                apt_from_github,
+                notes_url: if apt_from_github { apt_release } else { newest }
+                    .and_then(|r| r.notes_url.clone()),
                 program: have.and_then(|f| f.path.as_ref()).map(|p| p.display().to_string()),
                 size: newest.and_then(|r| install::asset(&item, r)).map(|a| a.size),
                 icon: p.icon.clone(),
@@ -169,13 +176,14 @@ mod tests {
             newest: latest,
             problems,
             news,
+            ..
         } = crate::sources::latest::fetch(&catalog);
         assert!(problems.is_empty(), "{problems:?}");
         assert!(!news.is_empty());
         for c in &catalog.components {
             assert!(latest.contains_key(&c.id), "{} has no release", c.id);
         }
-        let idle = &products(&catalog, &[], &latest, &crate::detect::RealSystem)[0];
+        let idle = &products(&catalog, &[], &latest, &crate::detect::RealSystem, None)[0];
         assert!(idle.latest.is_some() && idle.size.is_some(), "{idle:?}");
     }
 }

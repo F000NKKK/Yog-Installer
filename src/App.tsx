@@ -59,9 +59,17 @@ export default function App() {
 
   async function update(p: Product) {
     if (p.aptManaged) {
+      const approved = p.aptFromGithub ? p.latest : null;
+      if (p.aptFromGithub) {
+        if (!approved || !await confirmDialog({
+          title: t("Update from GitHub"),
+          message: t("Download Yog IDLE {version} from the official GitHub release and upgrade the installed package with APT?", { version: approved }),
+          confirmLabel: t("Update from GitHub"),
+        })) return;
+      }
       setUpdatingApt(true);
       try {
-        await guard(api.updateApt());
+        await guard(api.updateApt(approved));
         load(false);
       } finally {
         setUpdatingApt(false);

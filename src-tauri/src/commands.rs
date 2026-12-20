@@ -91,11 +91,18 @@ pub async fn snapshot(
         }
         let catalog = state.catalog();
         let (latest, installed) = (state.latest(), state.installed()?);
+        let apt_release = state.apt_release.locked().clone();
         let installer_update = selfupdate::newer(&latest, &version).map(|r| r.version.clone());
         Ok(Snapshot {
             home: state.home()?.root().display().to_string(),
             cache: state.home()?.cache_dir().display().to_string(),
-            products: overview::products(&catalog, &installed, &latest, &RealSystem),
+            products: overview::products(
+                &catalog,
+                &installed,
+                &latest,
+                &RealSystem,
+                apt_release.as_ref(),
+            ),
             components: overview::components(&catalog, &installed, &latest),
             product_workloads: catalog
                 .products
@@ -349,11 +356,16 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
 
 /// Upgrade the system Yog IDLE package using the user's APT sources.
 #[tauri::command]
-pub async fn update_apt(state: Shared<'_>) -> Result<(), String> {
+pub async fn update_apt(state: Shared<'_>, approved_release: Option<String>) -> Result<(), String> {
     let state = Arc::clone(&state);
     blocking(move || {
-        let _cancel = state.start()?;
-        let result = yog_installer_core::apt::upgrade_idle();
+        let cancel = state.start()?;
+        let release = state.apt_release.locked().clone();
+        let result = yog_installer_core::apt::upgrade_idle(
+            release.as_ref(),
+            approved_release.as_deref(),
+            &cancel,
+        );
         state.finish();
         result
     })

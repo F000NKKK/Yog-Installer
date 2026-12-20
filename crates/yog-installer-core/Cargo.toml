@@ -30,6 +30,7 @@ tar = { workspace = true }
 flate2 = { workspace = true }
 lzma-rust2 = { workspace = true }
 dirs = { workspace = true }
+tempfile = "3"
 
 # Pausing and stopping a tool's whole process group (`install::run`).
 [target.'cfg(unix)'.dependencies]

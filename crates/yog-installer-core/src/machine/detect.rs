@@ -273,7 +273,8 @@ mod tests {
             );
             let installed = installed(&catalog, &Components::default(), &sys);
             let idle = installed.iter().find(|f| f.id == super::super::apt::IDLE);
-            let cards = crate::overview::products(&catalog, &installed, &Default::default(), &sys);
+            let cards =
+                crate::overview::products(&catalog, &installed, &Default::default(), &sys, None);
             let card = cards
                 .iter()
                 .find(|p| p.id == super::super::apt::IDLE)
@@ -307,6 +308,45 @@ mod tests {
         assert_eq!(
             super::super::apt::candidate("1:2.5.0-1", &sys).as_deref(),
             Some("1:2.5.0-2")
+        );
+    }
+    #[test]
+    fn prefers_apt_and_only_falls_back_to_a_newer_verified_release() {
+        use crate::machine::apt::{Upgrade, available};
+        use crate::sources::releases::{Asset, Release};
+
+        let mut sys = Fake::default();
+        let release = Release {
+            version: "2.6.1".into(),
+            assets: vec![Asset {
+                name: "Yog.IDLE_2.6.1_amd64.deb".into(),
+                url: "https://github.com/F000NKKK/Yog-IDLE/releases/download/v2.6.1/Yog.IDLE_2.6.1_amd64.deb".into(),
+                size: 12,
+                sha256: Some("a".repeat(64)),
+            }],
+            prerelease: false,
+            notes_url: None,
+            title: None,
+            published: None,
+        };
+        sys.runs.insert(
+            "dpkg --compare-versions 2.6.1 gt 2.5.0".into(),
+            String::new(),
+        );
+        assert!(available("2.6.1", Some(&release), &sys).is_none());
+        assert!(
+            matches!(available("2.5.0", Some(&release), &sys), Some(Upgrade::Github(v)) if v == "2.6.1")
+        );
+        sys.runs.insert(
+            "apt-cache --no-all-versions show yog-idle".into(),
+            "Version: 2.5.1-1\n".into(),
+        );
+        sys.runs.insert(
+            "dpkg --compare-versions 2.5.1-1 gt 2.5.0".into(),
+            String::new(),
+        );
+        assert!(
+            matches!(available("2.5.0", Some(&release), &sys), Some(Upgrade::Apt(v)) if v == "2.5.1-1")
         );
     }
 }

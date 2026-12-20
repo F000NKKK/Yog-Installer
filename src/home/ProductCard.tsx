@@ -53,7 +53,7 @@ export function ProductCard({ product, op, busy, updatingApt = false, actions }:
         )}
         {installed && product.updateAvailable && (
           <Button variant="primary" disabled={busy} onClick={actions.onUpdate}>
-            {t("Update")}
+            {t(product.aptFromGithub ? "Update from GitHub" : "Update")}
           </Button>
         )}
         {installed && (

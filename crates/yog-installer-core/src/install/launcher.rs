@@ -7,16 +7,16 @@ use std::path::{Path, PathBuf};
 pub const APP_EXT: &str = "app";
 /// Where macOS keeps a user's applications, under the home folder.
 const MAC_APPLICATIONS: &str = "Applications";
-/// What a product's or the Installer's icon is kept as, beside it.
+/// What a product's icon is kept as, beside it.
 pub const ICON_FILE: &str = "icon.png";
 /// Where Linux desktops look for a user's launcher entries.
-const LINUX_APPLICATIONS: &str = ".local/share/applications";
+const LINUX_APPLICATIONS: &str = "applications";
 
 /// The Linux launcher entry named `id`.
 fn desktop_entry(id: &str) -> Option<PathBuf> {
     cfg!(target_os = "linux").then(|| {
         Some(
-            dirs::home_dir()?
+            dirs::data_dir()?
                 .join(LINUX_APPLICATIONS)
                 .join(format!("{id}.desktop")),
         )

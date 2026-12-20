@@ -21,11 +21,11 @@ const actions: ProductActions = {
   onRepair: action, onPause: action, onCancel: action, onDismiss: action,
 };
 
-function card(latest: string | null, aptManaged = true) {
+function card(latest: string | null, aptManaged = true, aptFromGithub = false) {
   const product: Product = {
     id: "yog.idle", name: "Yog IDLE", description: "IDE",
     installed: "2.5.0", latest, updateAvailable: latest !== null,
-    aptManaged, notesUrl: null, program: "/usr/bin/yog-idle", size: null, icon: null,
+    aptManaged, aptFromGithub, notesUrl: null, program: "/usr/bin/yog-idle", size: null, icon: null,
   };
   return renderToStaticMarkup(<ProductCard product={product} op={null} busy={false} actions={actions} />);
 }
@@ -43,5 +43,6 @@ describe("system Yog IDLE", () => {
   it("offers an update only when there is an APT candidate", () => {
     expect(card("2.5.1-1")).toContain(">Update</button>");
     expect(card(null, false)).toContain(">More");
+    expect(card("2.6.1", true, true)).toContain(">Update from GitHub</button>");
   });
 });

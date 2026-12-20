@@ -57,7 +57,8 @@ AGPL-3.0-only.
 ### APT-managed Yog IDLE on Linux
 
 An existing `yog-idle` Debian package is listed as installed and can be launched
-without making a second copy. An update is offered only for a newer candidate
-from configured APT sources and requires system authorization (Polkit). A
-locally installed .deb does not register an update source. Repair and removal
-of this installation stay with APT.
+without making a second copy. APT sources take priority. If no newer APT
+candidate is available, Installer can download the official stable GitHub
+Debian asset, check its digest and package metadata, and upgrade the existing
+package. Both update paths require system authorization (Polkit). Repair and
+removal of this installation stay with APT.

@@ -17,6 +17,7 @@ pub struct AppState {
     pub catalog: Mutex<Catalog>,
     /// Id → its newest release; empty until first asked.
     pub latest: Mutex<BTreeMap<String, Release>>,
+    pub apt_release: Mutex<Option<Release>>,
     /// The latest releases of Yog's repos, newest first.
     pub news: Mutex<Vec<News>>,
     /// What went wrong once (at start), kept through refreshes.
@@ -39,6 +40,7 @@ impl AppState {
             notices: Mutex::new(Vec::new()),
             catalog: Mutex::new(Catalog::built_in()),
             latest: Mutex::new(BTreeMap::new()),
+            apt_release: Mutex::new(None),
             problems: Mutex::new(Vec::new()),
             running: Mutex::new(None),
         }
@@ -72,6 +74,7 @@ impl AppState {
         latest.problems.extend(problem);
         *self.catalog.locked() = catalog;
         *self.latest.locked() = latest.newest;
+        *self.apt_release.locked() = latest.apt_release;
         *self.news.locked() = latest.news;
         *self.problems.locked() = latest.problems;
         Ok(())

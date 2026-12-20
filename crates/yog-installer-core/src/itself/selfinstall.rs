@@ -6,6 +6,9 @@
 //! that copy (`selfupdate`).
 
 use crate::install::launcher::{self, APP_EXT};
+use crate::sources::http::hex;
+use sha2::{Digest, Sha256};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use yog_home::Home;
 use yog_home::components::id::INSTALLER;
@@ -60,8 +63,7 @@ pub fn ensure(
         crate::install::make_executable(&staged)?;
         std::fs::rename(&staged, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     }
-    let icon_file = home.installer_dir().join(launcher::ICON_FILE);
-    std::fs::write(&icon_file, icon).map_err(|e| format!("{}: {e}", icon_file.display()))?;
+    let icon_file = install_icon(&home.installer_dir(), icon)?;
     launcher::add(INSTALLER, name, COMMENT, &dest, Some(&icon_file))?;
     record(home, version, dest.clone())?;
     Ok(if moved {
@@ -69,6 +71,29 @@ pub fn ensure(
     } else {
         Placed::Here
     })
+}
+
+/// Use a new path when the logo changes (including the move away from
+/// the old icon.png). Desktops can cache old or missing icons by path.
+fn install_icon(dir: &Path, icon: &[u8]) -> Result<PathBuf, String> {
+    let dir = dir
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    let hash = hex(&Sha256::digest(icon));
+    let path = dir.join(format!("yog-installer-{hash}.png"));
+    if std::fs::read(&path).is_ok_and(|existing| existing == icon) {
+        return Ok(path);
+    }
+
+    // Publish the whole PNG before letting the desktop entry refer to it.
+    let write = || -> std::io::Result<()> {
+        let mut staged = tempfile::NamedTempFile::new_in(&dir)?;
+        staged.write_all(icon)?;
+        staged.persist(&path).map_err(|e| e.error)?;
+        Ok(())
+    };
+    write().map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path)
 }
 
 /// macOS: the bundle, copied into ~/Applications.
@@ -110,4 +135,75 @@ fn record(home: &Home, version: &str, path: PathBuf) -> Result<(), String> {
         path,
     });
     components.write(&file)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn installed_appimage_repairs_its_launcher() {
+        const CHILD: &str = "YOG_INSTALLER_ICON_TEST_DATA";
+        const ICON: &[u8] = include_bytes!("../../../../src-tauri/icons/128x128@2x.png");
+
+        // Child-process environment isolates this test from the running user's desktop
+        // and from other tests without mutating environment variables in this process.
+        let Some(data) = std::env::var_os(CHILD).map(PathBuf::from) else {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "itself::selfinstall::tests::installed_appimage_repairs_its_launcher",
+                ])
+                .env(CHILD, root.join("data"))
+                .env("XDG_DATA_HOME", root.join("data"))
+                .env("HOME", root)
+                .env("PATH", "")
+                .env(APPIMAGE_ENV, root.join("installer/yog-installer.AppImage"))
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        };
+
+        let home = Home::at(data.parent().unwrap().to_path_buf());
+        let installed = home.installer_dir().join("yog-installer.AppImage");
+        let legacy_icon = home.installer_dir().join("icon.png");
+        let applications = data.join("applications");
+        let entry = applications.join("yog.installer.desktop");
+        let other_entry = applications.join("another-app.desktop");
+        fs::create_dir_all(&applications).unwrap();
+        fs::create_dir_all(home.installer_dir()).unwrap();
+        fs::write(&installed, b"existing AppImage").unwrap();
+        fs::write(&entry, format!("Icon={}\n", legacy_icon.display())).unwrap();
+        fs::write(&other_entry, "another app").unwrap();
+
+        let repair = || {
+            assert!(matches!(
+                ensure(&home, "Yog Installer", "yog-installer", "1.6.0", ICON).unwrap(),
+                Placed::Here
+            ));
+        };
+        repair();
+
+        let text = fs::read_to_string(&entry).unwrap();
+        let icon = PathBuf::from(
+            text.lines()
+                .find_map(|line| line.strip_prefix("Icon="))
+                .unwrap(),
+        );
+        assert_ne!(icon, legacy_icon);
+        assert!(icon.is_absolute());
+        assert_eq!(fs::read(&icon).unwrap(), ICON);
+        assert!(text.contains(&format!("Exec=\"{}\" %U", installed.display())));
+        assert_eq!(fs::read(&installed).unwrap(), b"existing AppImage");
+        assert_eq!(fs::read_to_string(&other_entry).unwrap(), "another app");
+
+        fs::write(&icon, b"truncated").unwrap();
+        repair();
+        assert_eq!(fs::read(&icon).unwrap(), ICON);
+        assert_eq!(fs::read_to_string(&entry).unwrap(), text);
+    }
 }

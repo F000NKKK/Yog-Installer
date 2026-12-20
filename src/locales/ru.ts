@@ -92,6 +92,8 @@ registerTranslations(
     GB: "ГБ",
     // The catalog.
     "Managed by APT": "Управляется APT",
+    "Update from GitHub": "Обновить из GitHub",
+    "Download Yog IDLE {version} from the official GitHub release and upgrade the installed package with APT?": "Скачать Yog IDLE {version} из официального релиза GitHub и обновить установленный пакет через APT?",
     "Updating through APT…": "Обновление через APT…",
     "The editor, launcher and debugger for Yog mods.": "Редактор, средство запуска и отладчик модов Yog.",
     "Compilers, build tools and runtimes": "Компиляторы, средства сборки и среды выполнения",

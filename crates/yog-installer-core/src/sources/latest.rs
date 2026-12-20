@@ -2,6 +2,7 @@
 //! (the Installer too), asked side by side, and the developer news — the
 //! latest releases of Yog's own repos — from the same answers.
 
+use crate::machine::apt;
 use crate::sources::catalog::{Catalog, Source};
 use crate::sources::releases::Release;
 use serde::Serialize;
@@ -29,6 +30,8 @@ pub struct News {
 pub struct Latest {
     /// Id → its newest release.
     pub newest: BTreeMap<String, Release>,
+    /// Stable official Debian fallback for an APT-owned Yog IDLE.
+    pub apt_release: Option<Release>,
     /// Newest first.
     pub news: Vec<News>,
     /// What couldn't be asked.
@@ -60,6 +63,11 @@ pub fn fetch(catalog: &Catalog) -> Latest {
     for job in jobs {
         match job.join() {
             Ok((id, name, Ok(list), source)) => {
+                if id == apt::IDLE
+                    && matches!(&source, Source::Github { repo, .. } if repo == "F000NKKK/Yog-IDLE")
+                {
+                    out.apt_release = apt::newest_release(&list);
+                }
                 if matches!(source, Source::Github { .. } | Source::Git { .. }) {
                     out.news
                         .extend(list.iter().take(NEWS_PER_SOURCE).map(|r| News {

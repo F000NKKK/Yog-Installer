@@ -26,6 +26,9 @@ pub struct Asset {
 pub struct Release {
     pub version: String,
     pub assets: Vec<Asset>,
+    /// Whether the source marks this as a preview.
+    #[serde(default)]
+    pub prerelease: bool,
     /// Its release notes' page.
     pub notes_url: Option<String>,
     /// Its title, and when it came out (RFC 3339), where the source says.
@@ -38,6 +41,7 @@ impl Release {
         Self {
             version: version.to_string(),
             assets: Vec::new(),
+            prerelease: false,
             notes_url: None,
             title: None,
             published: None,
@@ -89,6 +93,8 @@ struct GhRelease {
     /// None for a draft (seen with a token).
     tarball_url: Option<String>,
     draft: bool,
+    #[serde(default)]
+    prerelease: bool,
     assets: Vec<GhAsset>,
 }
 
@@ -133,6 +139,7 @@ fn github(repo: &str, source: bool) -> Result<Vec<Release>, String> {
             Release {
                 version: r.tag_name.trim_start_matches('v').to_string(),
                 assets,
+                prerelease: r.prerelease,
                 notes_url: Some(r.html_url),
                 title: r.name.filter(|n| !n.is_empty()),
                 published: r.published_at,
@@ -207,6 +214,7 @@ fn adoptium(major: u32) -> Result<Vec<Release>, String> {
                     size: p.size,
                     sha256: p.checksum,
                 }],
+                prerelease: false,
                 notes_url: None,
                 title: None,
                 published: None,
@@ -242,6 +250,7 @@ fn zig() -> Result<Vec<Release>, String> {
             Some(Release {
                 version,
                 assets: vec![asset],
+                prerelease: false,
                 notes_url: None,
                 title: None,
                 published: None,
