@@ -5,6 +5,7 @@ edition = { workspace = true }
 rust-version = { workspace = true }
 authors = { workspace = true }
 license = { workspace = true }
+repository = { workspace = true }
 description = "Yog Installer — installs and updates Yog IDLE, the Yog CLI, the loader SDK, JDKs and the Rust toolchain."
 
 [lib]
@@ -25,10 +26,6 @@ yog-data = { workspace = true }
 substrate-data = { workspace = true }
 yog-ids = { workspace = true }
 substrate-lock = { workspace = true }
-substrate-workspace-domain = { workspace = true }
-substrate-workspace-fs = { workspace = true }
-substrate-state-json = { workspace = true }
-substrate-project-domain = { workspace = true }
 substrate-host-contract = { workspace = true }
 substrate-process = { workspace = true }
 tauri = { version = "2", features = [] }

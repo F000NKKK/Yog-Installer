@@ -40,35 +40,19 @@ body,
 }
 
 .yi-language-control {
+  position: relative;
   display: flex;
-  max-width: 10rem;
   -webkit-app-region: no-drag;
 }
 
-.yi-language-control .sp-form-select {
-  background-color: transparent;
-  border-color: transparent;
+.yi-language-control .sp-contextmenu--anchor {
+  background-color: var(--sp-surface-1);
+  inset-inline-start: auto;
+  inset-inline-end: 0;
 }
 
-.yi-language-control .sp-form-select:hover {
-  background-color: var(--sp-surface-3);
-}
-
-.yi-language-control .sp-form-select:focus {
-  border-color: var(--sp-accent);
-}
-
-@media (forced-colors: active) {
-  .yi-language-control .sp-form-select {
-    appearance: auto;
-    border-color: ButtonText;
-    background-image: none;
-    padding-inline-end: var(--sp-control-padding-x);
-  }
-
-  .yi-language-control .sp-form-select:focus {
-    border-color: Highlight;
-  }
+.yi-language-control .sp-contextmenu-label:first-child {
+  margin-inline-start: 1em;
 }
 
 .yi-bell {

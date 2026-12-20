@@ -117,12 +117,14 @@ pub(crate) fn find_app(dir: &Path) -> Option<PathBuf> {
         .find(|p| p.extension().is_some_and(|x| x == APP_EXT))
 }
 
+#[cfg(unix)]
 pub(crate) fn make_executable(path: &Path) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+#[cfg(not(unix))]
+pub(crate) fn make_executable(_path: &Path) -> Result<(), String> {
     Ok(())
 }

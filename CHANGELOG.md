@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.2]
+
+### Fixed
+
+- Use a compact translation icon and the shared Substrate language menu in the title bar.
+- Clean up Windows compiler warnings and unused Rust manifest entries.
+
 ## [1.6.1]
 
 ### Fixed
@@ -28,6 +35,7 @@ See the [1.6.0 release notes](docs/releases/1.6.0.md) for details.
 
 See the [GitHub release archive][releases] for previous releases and downloads.
 
+[1.6.2]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.6.2
 [1.6.1]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.6.1
 [1.6.0]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.6.0
 [1.5.0]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.5.0

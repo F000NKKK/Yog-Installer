@@ -98,8 +98,8 @@ fn application_link(app: &Path) -> Option<PathBuf> {
 }
 
 /// Links the macOS application `app` into ~/Applications.
+#[cfg(unix)]
 pub fn link_application(app: &Path) -> Result<(), String> {
-    #[cfg(unix)]
     if let Some(link) = application_link(app) {
         let _ = std::fs::remove_file(&link);
         if let Some(dir) = link.parent() {
@@ -107,6 +107,11 @@ pub fn link_application(app: &Path) -> Result<(), String> {
         }
         std::os::unix::fs::symlink(app, &link).map_err(|e| format!("{}: {e}", link.display()))?;
     }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub fn link_application(_app: &Path) -> Result<(), String> {
     Ok(())
 }
 
