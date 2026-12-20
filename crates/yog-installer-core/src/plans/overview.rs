@@ -2,7 +2,8 @@
 //! window every workload and component with what's installed and newest.
 
 use crate::install;
-use crate::machine::detect::Found;
+use crate::machine::apt;
+use crate::machine::detect::{Found, System};
 use crate::plans::compat::{Conflict, Needs, RELEASE_MANIFEST};
 use crate::plans::selection::Change;
 use crate::sources::catalog::Catalog;
@@ -20,6 +21,8 @@ pub struct ProductView {
     pub installed: Option<String>,
     pub latest: Option<String>,
     pub update_available: bool,
+    /// The system package manager owns this installation.
+    pub apt_managed: bool,
     pub notes_url: Option<String>,
     /// What starts it, when installed.
     pub program: Option<String>,
@@ -33,6 +36,7 @@ pub fn products(
     catalog: &Catalog,
     installed: &[Found],
     latest: &BTreeMap<String, Release>,
+    system: &dyn System,
 ) -> Vec<ProductView> {
     catalog
         .products
@@ -41,13 +45,23 @@ pub fn products(
             let have = installed.iter().find(|f| f.id == p.id);
             let newest = latest.get(&p.id);
             let item = install::Item::Product(p);
+            let external = have.filter(|f| p.id == apt::IDLE && !f.managed);
+            let (latest, update_available) = if let Some(record) = external {
+                let candidate = apt::candidate(&record.version, system);
+                let update_available = candidate.is_some();
+                (candidate, update_available)
+            } else {
+                let update_available = matches!((have, newest), (Some(f), Some(r)) if crate::plans::compat::compare(&r.version, &f.version).is_gt());
+                (newest.map(|r| r.version.clone()), update_available)
+            };
             ProductView {
                 id: p.id.clone(),
                 name: p.name.clone(),
                 description: p.description.clone(),
                 installed: have.map(|f| f.version.clone()),
-                latest: newest.map(|r| r.version.clone()),
-                update_available: matches!((have, newest), (Some(f), Some(r)) if crate::plans::compat::compare(&r.version, &f.version).is_gt()),
+                latest,
+                update_available,
+                apt_managed: external.is_some(),
                 notes_url: newest.and_then(|r| r.notes_url.clone()),
                 program: have.and_then(|f| f.path.as_ref()).map(|p| p.display().to_string()),
                 size: newest.and_then(|r| install::asset(&item, r)).map(|a| a.size),
@@ -161,7 +175,7 @@ mod tests {
         for c in &catalog.components {
             assert!(latest.contains_key(&c.id), "{} has no release", c.id);
         }
-        let idle = &products(&catalog, &[], &latest)[0];
+        let idle = &products(&catalog, &[], &latest, &crate::detect::RealSystem)[0];
         assert!(idle.latest.is_some() && idle.size.is_some(), "{idle:?}");
     }
 }

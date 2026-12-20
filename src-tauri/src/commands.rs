@@ -95,7 +95,7 @@ pub async fn snapshot(
         Ok(Snapshot {
             home: state.home()?.root().display().to_string(),
             cache: state.home()?.cache_dir().display().to_string(),
-            products: overview::products(&catalog, &installed, &latest),
+            products: overview::products(&catalog, &installed, &latest, &RealSystem),
             components: overview::components(&catalog, &installed, &latest),
             product_workloads: catalog
                 .products
@@ -286,7 +286,7 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
         let installed = state.installed()?;
         let version = installed
             .iter()
-            .find(|f| f.id == product)
+            .find(|f| f.id == product && f.managed)
             .map(|f| f.version.clone())
             .ok_or("it isn't installed")?;
         let source = &catalog
@@ -325,8 +325,8 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
         let installed = state.installed()?;
         let found = installed
             .iter()
-            .find(|f| f.id == product)
-            .ok_or("it isn't installed")?;
+            .find(|f| f.id == product && f.managed)
+            .ok_or("it isn't managed by Yog Installer")?;
         let changes = vec![Change::Remove {
             id: product.clone(),
             version: found.version.clone(),
@@ -343,6 +343,19 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
             false,
             None,
         )
+    })
+    .await
+}
+
+/// Upgrade the system Yog IDLE package using the user's APT sources.
+#[tauri::command]
+pub async fn update_apt(state: Shared<'_>) -> Result<(), String> {
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let _cancel = state.start()?;
+        let result = yog_installer_core::apt::upgrade_idle();
+        state.finish();
+        result
     })
     .await
 }

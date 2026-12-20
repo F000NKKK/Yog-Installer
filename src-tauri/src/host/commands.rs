@@ -12,6 +12,7 @@ pub const INSTALLER: Domain = Domain {
         "apply",
         "uninstall",
         "repair",
+        "update_apt",
         "resume",
         "forget_pending",
         "cancel",

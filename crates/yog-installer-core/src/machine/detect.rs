@@ -86,6 +86,12 @@ pub fn installed(catalog: &Catalog, managed: &Components, system: &dyn System) -
             managed: true,
         })
         .collect();
+    if catalog.product(super::apt::IDLE).is_some()
+        && !out.iter().any(|f| f.id == super::apt::IDLE)
+        && let Some(idle) = super::apt::installed(system)
+    {
+        out.push(idle);
+    }
     for c in &catalog.components {
         if out.iter().any(|f| f.id == c.id) {
             continue;
@@ -254,5 +260,53 @@ mod tests {
         assert_eq!(version("yog.jdk.21"), Some("21.0.5"));
         assert_eq!(version("yog.jdk.25"), None);
         assert!(found.iter().all(|f| !f.managed));
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn apt_idle_is_visible_without_an_installer_receipt() {
+        let catalog = Catalog::built_in();
+        let mut sys = Fake::default();
+        for status in ["config-files", "unpacked", "installed"] {
+            sys.runs.insert(
+                "dpkg-query --show -f=${db:Status-Status}\t${Version}\n yog-idle".into(),
+                format!("{status}\t2.5.0\n"),
+            );
+            let installed = installed(&catalog, &Components::default(), &sys);
+            let idle = installed.iter().find(|f| f.id == super::super::apt::IDLE);
+            let cards = crate::overview::products(&catalog, &installed, &Default::default(), &sys);
+            let card = cards
+                .iter()
+                .find(|p| p.id == super::super::apt::IDLE)
+                .unwrap();
+            assert_eq!(card.apt_managed, status == "installed");
+            assert!(!card.update_available);
+            if status == "installed" {
+                assert!(idle.is_some_and(|f| {
+                    !f.managed
+                        && f.version == "2.5.0"
+                        && f.path.as_deref() == Some(Path::new("/usr/bin/yog-idle"))
+                }));
+            } else {
+                assert!(idle.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn apt_candidate_uses_the_package_managers_ordering() {
+        let mut sys = Fake::default();
+        sys.runs.insert(
+            "apt-cache --no-all-versions show yog-idle".into(),
+            "Package: yog-idle\nVersion: 1:2.5.0-2\n".into(),
+        );
+        assert_eq!(super::super::apt::candidate("1:2.5.0-1", &sys), None);
+        sys.runs.insert(
+            "dpkg --compare-versions 1:2.5.0-2 gt 1:2.5.0-1".into(),
+            String::new(),
+        );
+        assert_eq!(
+            super::super::apt::candidate("1:2.5.0-1", &sys).as_deref(),
+            Some("1:2.5.0-2")
+        );
     }
 }

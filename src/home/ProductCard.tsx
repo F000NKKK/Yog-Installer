@@ -16,7 +16,7 @@ export interface ProductActions {
 }
 
 /** A product as Visual Studio Installer shows one: installed (Installed tab) or to install (Available). */
-export function ProductCard({ product, op, busy, actions }: { product: Product; op: Operation | null; busy: boolean; actions: ProductActions }) {
+export function ProductCard({ product, op, busy, updatingApt = false, actions }: { product: Product; op: Operation | null; busy: boolean; updatingApt?: boolean; actions: ProductActions }) {
   const t = useT();
   const more = useContextMenu<void>();
   const installed = product.installed !== null;
@@ -28,20 +28,21 @@ export function ProductCard({ product, op, busy, actions }: { product: Product; 
       <div className="yi-card-icon">{product.icon ? <img src={product.icon} alt="" width={40} height={40} /> : <Icon name="package" size={36} />}</div>
       <div className="yi-card-main">
         <h2 className="yi-card-name">{product.name}</h2>
-        {version && <div className="yi-card-version">{version}</div>}
+        {version && <div className="yi-card-version">{version}{product.aptManaged ? ` · ${t("Managed by APT")}` : ""}</div>}
         <p className="yi-card-description">{t(product.description)}</p>
         {product.notesUrl && (
           <button type="button" className="yi-link" onClick={() => void openLink(product.notesUrl as string)}>
             {t("Release notes")}
           </button>
         )}
-        {installed && product.updateAvailable && !running && (
+        {installed && product.updateAvailable && !running && !updatingApt && (
           <div className="yi-card-update">
             <span>{t("Update available")}</span>
             <span className="yi-card-update-version">{product.latest}</span>
           </div>
         )}
         {!installed && product.latest === null && <p className="yi-op-error">{t("Its versions couldn't be read — see the notifications.")}</p>}
+        {updatingApt && <p role="status">{t("Updating through APT…")}</p>}
         {op && <OperationProgress op={op} onPause={actions.onPause} onDismiss={actions.onDismiss} />}
       </div>
       <div className="yi-card-actions">
@@ -60,10 +61,10 @@ export function ProductCard({ product, op, busy, actions }: { product: Product; 
             <Button disabled={busy} onClick={actions.onModify}>
               {t("Modify")}
             </Button>
-            <Button disabled={running} onClick={actions.onLaunch}>
+            <Button disabled={running || updatingApt} onClick={actions.onLaunch}>
               {t("Launch")}
             </Button>
-            <div className="yi-more-anchor">
+            {!product.aptManaged && <div className="yi-more-anchor">
               <Button onClick={() => more.openAtAnchor()}>
                 {t("More")} <Icon name="chevronRight" size={11} className="yi-more-chevron" />
               </Button>
@@ -76,7 +77,7 @@ export function ProductCard({ product, op, busy, actions }: { product: Product; 
                 ]}
                 onClose={more.close}
               />
-            </div>
+            </div>}
           </>
         )}
         {!installed && product.size !== null && <span className="yi-card-size">{formatBytes(product.size)}</span>}

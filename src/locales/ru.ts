@@ -91,6 +91,8 @@ registerTranslations(
     MB: "МБ",
     GB: "ГБ",
     // The catalog.
+    "Managed by APT": "Управляется APT",
+    "Updating through APT…": "Обновление через APT…",
     "The editor, launcher and debugger for Yog mods.": "Редактор, средство запуска и отладчик модов Yog.",
     "Compilers, build tools and runtimes": "Компиляторы, средства сборки и среды выполнения",
     Java: "Java",

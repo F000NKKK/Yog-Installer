@@ -10,6 +10,7 @@ export interface Product {
   installed: string | null;
   latest: string | null;
   updateAvailable: boolean;
+  aptManaged: boolean;
   notesUrl: string | null;
   program: string | null;
   size: number | null;
@@ -137,6 +138,7 @@ export const api = {
   selectionOf: (product: string) => invokeCommand<Selection>(installer.installer.selectionOf, { product }),
   plan: (product: string, selection: Selection) => invokeCommand<PlanView>(installer.installer.plan, { product, selection }),
   apply: (product: string, selection: Selection, mode: Mode, keepDownloads: boolean) => invokeCommand<void>(installer.installer.apply, { product, selection, mode, keepDownloads }),
+  updateApt: () => invokeCommand<void>(installer.installer.updateApt),
   uninstall: (product: string) => invokeCommand<void>(installer.installer.uninstall, { product }),
   repair: (product: string) => invokeCommand<void>(installer.installer.repair, { product }),
   resume: () => invokeCommand<void>(installer.installer.resume),

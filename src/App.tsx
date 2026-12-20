@@ -24,6 +24,7 @@ export default function App() {
   const [settings, setSettings] = usePersisted<ModifySettings>("modify.settings", DEFAULT_SETTINGS);
   const [selfUpdateLater, setSelfUpdateLater] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [updatingApt, setUpdatingApt] = useState(false);
 
   const load = useCallback((refresh: boolean) => {
     api.snapshot(refresh).then(
@@ -52,11 +53,21 @@ export default function App() {
   const installed = snapshot?.products.filter((p) => p.installed !== null) ?? [];
   const available = snapshot?.products.filter((p) => p.installed === null) ?? [];
   const shown = page === "installed" ? installed : available;
-  const busy = operation.running;
+  const busy = operation.running || updatingApt;
 
   const guard = (promise: Promise<void>) => promise.catch((e) => notify({ level: "error", message: String(e) }));
 
   async function update(p: Product) {
+    if (p.aptManaged) {
+      setUpdatingApt(true);
+      try {
+        await guard(api.updateApt());
+        load(false);
+      } finally {
+        setUpdatingApt(false);
+      }
+      return;
+    }
     const selection = await api.selectionOf(p.id);
     await guard(api.apply(p.id, selection, settings.mode, settings.keepDownloads));
   }
@@ -123,6 +134,7 @@ export default function App() {
             key={p.id}
             product={p}
             busy={busy}
+            updatingApt={p.aptManaged && updatingApt}
             op={operation.op?.product === p.id ? operation.op : null}
             actions={{
               onModify: () => setModifying(p),

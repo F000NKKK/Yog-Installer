@@ -64,6 +64,7 @@ pub fn run() -> tauri::Result<()> {
                     commands::apply,
                     commands::uninstall,
                     commands::repair,
+                    commands::update_apt,
                     commands::resume,
                     commands::forget_pending,
                     commands::cancel,

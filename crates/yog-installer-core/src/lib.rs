@@ -9,7 +9,7 @@ mod plans;
 mod sources;
 
 pub use itself::{selfinstall, selfupdate};
-pub use machine::{detect, platform};
+pub use machine::{apt, detect, platform};
 pub use plans::{compat, engine, overview, progress, selection};
 pub use sources::{catalog, channel, download, http, latest, releases};
 

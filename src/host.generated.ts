@@ -9,6 +9,7 @@ export const installer = {
     apply: { plugin: "yog-installer", command: "apply" },
     uninstall: { plugin: "yog-installer", command: "uninstall" },
     repair: { plugin: "yog-installer", command: "repair" },
+    updateApt: { plugin: "yog-installer", command: "update_apt" },
     resume: { plugin: "yog-installer", command: "resume" },
     forgetPending: { plugin: "yog-installer", command: "forget_pending" },
     cancel: { plugin: "yog-installer", command: "cancel" },

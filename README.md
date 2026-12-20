@@ -53,3 +53,11 @@ cargo test --workspace # the engine (network checks: -- --ignored)
 ## License
 
 AGPL-3.0-only.
+
+### APT-managed Yog IDLE on Linux
+
+An existing `yog-idle` Debian package is listed as installed and can be launched
+without making a second copy. An update is offered only for a newer candidate
+from configured APT sources and requires system authorization (Polkit). A
+locally installed .deb does not register an update source. Repair and removal
+of this installation stay with APT.
