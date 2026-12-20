@@ -13,7 +13,7 @@
 
 **English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
-[Quick start](#quick-start) · [Components](#what-you-can-install) · [1.6.0 preview](#whats-coming-in-160) · [Build](#build-from-source)
+[Quick start](#quick-start) · [Components](#what-you-can-install) · [Build](#build-from-source)
 
 </div>
 
@@ -38,14 +38,6 @@
 | Individual components | JDK 17, 21 or 25, SDKs, runtime debug symbols and other catalog entries |
 
 Installer checks compatibility before installing. If a download is interrupted, it can resume it. Installer-managed files normally live in `~/.yog` (or `$YOG_HOME`); `components.ydata` records installed components, and the Installer leaves `local.toml` overrides alone. System packages are managed separately.
-
-## What's coming in 1.6.0
-
-- **Linux: system-managed Yog IDLE.** If the `yog-idle` Debian package is already installed, you can launch it without a second copy. Installer prefers a newer candidate from configured APT sources. If there is none, it can download the official stable GitHub `.deb` for amd64, verify its SHA-256 digest and package name, version and architecture, and then hand the upgrade to APT. Either update requires system authorization through Polkit. Repair and removal of the system package remain with APT. Installing a local `.deb` does not add an APT source.
-- **Linux: AppImage launcher repair.** Open the new Installer AppImage to refresh an existing Yog Installer menu launcher and its icon without reinstalling the AppImage or changing unrelated launchers.
-- **Installer languages:** English, Russian and Simplified Chinese. This applies to Yog Installer, not to the separate Yog IDLE application.
-
-See the [1.6.0 release notes](docs/releases/1.6.0.md).
 
 ## Build from source
 
