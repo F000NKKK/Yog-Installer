@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.1]
+
+### Fixed
+
+- Keep the language selector compact and centered in the title bar without changing keyboard navigation or the saved language.
+
 ## [1.6.0]
 
 ### Added
@@ -22,6 +28,7 @@ See the [1.6.0 release notes](docs/releases/1.6.0.md) for details.
 
 See the [GitHub release archive][releases] for previous releases and downloads.
 
+[1.6.1]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.6.1
 [1.6.0]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.6.0
 [1.5.0]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.5.0
 [releases]: https://github.com/F000NKKK/Yog-Installer/releases

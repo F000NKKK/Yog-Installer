@@ -35,17 +35,40 @@ body,
 .yi-titlebar-actions {
   display: flex;
   align-items: center;
+  height: 100%;
   gap: var(--sp-space-xs);
 }
 
-.yi-language-picker {
+.yi-language-control {
+  display: flex;
   max-width: 10rem;
-  color: var(--sp-text);
-  background: var(--sp-surface-1);
-  border: 1px solid var(--sp-border);
-  border-radius: var(--sp-radius-sm);
-  padding: 2px var(--sp-space-xs);
-  font: inherit;
+  -webkit-app-region: no-drag;
+}
+
+.yi-language-control .sp-form-select {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.yi-language-control .sp-form-select:hover {
+  background-color: var(--sp-surface-3);
+}
+
+.yi-language-control .sp-form-select:focus {
+  border-color: var(--sp-accent);
+}
+
+@media (forced-colors: active) {
+  .yi-language-control .sp-form-select {
+    appearance: auto;
+    border-color: ButtonText;
+    background-image: none;
+    padding-inline-end: var(--sp-control-padding-x);
+  }
+
+  .yi-language-control .sp-form-select:focus {
+    border-color: Highlight;
+  }
 }
 
 .yi-bell {

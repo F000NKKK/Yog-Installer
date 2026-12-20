@@ -19,6 +19,7 @@ it("switches the live picker between all three languages and persists the select
   try {
     await act(async () => { root.render(<LanguagePicker />); });
     const picker = box.querySelector("select")!;
+    expect(picker.classList.contains("sp-form-select")).toBe(true);
     expect([...picker.options].map((option) => option.value)).toEqual(["", "en", "ru", "zh"]);
     for (const [locale, label] of [["ru", "Язык"], ["zh", "语言"], ["en", "Language"]]) {
       await act(async () => {
