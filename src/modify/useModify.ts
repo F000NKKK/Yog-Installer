@@ -11,10 +11,10 @@ const withId = (list: string[], id: string) => (list.includes(id) ? list : [...l
 export function useModify(product: string) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [plan, setPlan] = useState<PlanView | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
-    api.selectionOf(product).then(setSelection, (e) => setError(String(e)));
+    api.selectionOf(product).then(setSelection, (e) => setError(e));
   }, [product]);
 
   useEffect(() => {
@@ -25,7 +25,7 @@ export function useModify(product: string) {
           setPlan(p);
           setError(null);
         },
-        (e) => setError(String(e)),
+        (e) => setError(e),
       );
     }, REPLAN_DELAY_MS);
     return () => clearTimeout(timer);

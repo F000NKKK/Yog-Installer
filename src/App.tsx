@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, DialogHost, NotificationHost, Tab, confirmDialog, notify, useLocale, useT } from "substrate-platform-ui";
+import { Button, DialogHost, NotificationHost, Tab, confirmDialog, notify, resolvedLocale, useLocale, useT } from "substrate-platform-ui";
 import { api, type Product, type Selection, type Snapshot } from "./api";
 import { ModifyWindow, type ModifySettings } from "./modify/ModifyWindow";
 import { NewsPanel } from "./home/NewsPanel";
@@ -8,6 +8,7 @@ import { SelfUpdateDialog } from "./operations/SelfUpdateDialog";
 import { TitleBar } from "./TitleBar";
 import { usePersisted } from "./usePersisted";
 import { useOperation } from "./operations/useOperation";
+import { installerError } from "./locales/installerError";
 import "./App.css";
 
 type Page = "installed" | "available";
@@ -18,7 +19,7 @@ const DEFAULT_SETTINGS: ModifySettings = { mode: "installWhileDownloading", keep
 export default function App() {
   const t = useT();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [page, setPage] = useState<Page>("installed");
   const [modifying, setModifying] = useState<Product | null>(null);
   const [settings, setSettings] = usePersisted<ModifySettings>("modify.settings", DEFAULT_SETTINGS);
@@ -32,13 +33,18 @@ export default function App() {
         setSnapshot(s);
         setError(null);
       },
-      (e) => setError(String(e)),
+      (e) => setError(e),
     );
   }, []);
   const operation = useOperation(() => load(false));
   const locale = useLocale();
 
   useEffect(() => load(false), [load]);
+  useEffect(() => {
+    const language = resolvedLocale();
+    document.documentElement.lang = language === "zh" ? "zh-Hans" : language;
+    document.title = t("Yog Installer");
+  }, [locale]);
 
   // An install or modify that didn't end goes on by itself, once a start.
   const resumed = useRef(false);
@@ -47,7 +53,7 @@ export default function App() {
     resumed.current = true;
     setPage("installed");
     notify({ message: t("Going on with the installation that didn't finish.") });
-    api.resume().catch((e) => notify({ level: "error", message: String(e) }));
+    api.resume().catch((e) => notify({ level: "error", message: installerError(e) }));
   }, [snapshot, t]);
 
   const installed = snapshot?.products.filter((p) => p.installed !== null) ?? [];
@@ -55,7 +61,7 @@ export default function App() {
   const shown = page === "installed" ? installed : available;
   const busy = operation.running || updatingApt;
 
-  const guard = (promise: Promise<void>) => promise.catch((e) => notify({ level: "error", message: String(e) }));
+  const guard = (promise: Promise<void>) => promise.catch((e) => notify({ level: "error", message: installerError(e) }));
 
   async function update(p: Product) {
     if (p.aptManaged) {
@@ -76,8 +82,9 @@ export default function App() {
       }
       return;
     }
-    const selection = await api.selectionOf(p.id);
-    await guard(api.apply(p.id, selection, settings.mode, settings.keepDownloads));
+    await guard(api.selectionOf(p.id).then((selection) =>
+      api.apply(p.id, selection, settings.mode, settings.keepDownloads),
+    ));
   }
 
   async function uninstall(p: Product) {
@@ -101,7 +108,7 @@ export default function App() {
       const count = s.products.filter((p) => p.updateAvailable).length + (s.installerUpdate ? 1 : 0);
       notify({ message: count > 0 ? t("Updates available: {count}.", { count }) : t("Everything is up to date.") });
     } catch (e) {
-      notify({ level: "error", message: String(e) });
+      notify({ level: "error", message: installerError(e) });
     } finally {
       setChecking(false);
     }
@@ -132,7 +139,7 @@ export default function App() {
       </nav>
       <div className="yi-body">
       <main className="yi-products">
-        {error && <p className="yi-op-error">{error}</p>}
+        {error != null && <p className="yi-op-error">{installerError(error)}</p>}
         {!snapshot && !error && <p className="yi-muted">{t("Looking for what's installed and what's new…")}</p>}
         {snapshot && shown.length === 0 && (
           <p className="yi-muted">{page === "installed" ? t("Nothing is installed yet — see Available.") : t("Everything is installed.")}</p>

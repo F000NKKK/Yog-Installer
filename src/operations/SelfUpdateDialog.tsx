@@ -1,3 +1,4 @@
+import { installerError } from "../locales/installerError";
 import { useEffect, useState } from "react";
 import { Button, ProgressBar, notify, useT } from "substrate-platform-ui";
 import { api, type SelfUpdateProgress } from "../api";
@@ -26,7 +27,7 @@ export function SelfUpdateDialog({ current, next, onLater }: { current: string; 
     api.selfUpdate().catch((e) => {
       setUpdating(false);
       setProgress(null);
-      notify({ level: "error", message: String(e) });
+      notify({ level: "error", message: installerError(e) });
     });
   }
 

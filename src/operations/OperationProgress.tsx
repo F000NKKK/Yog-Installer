@@ -1,3 +1,4 @@
+import { installerError } from "../locales/installerError";
 import { Button, ProgressBar, useT } from "substrate-platform-ui";
 import { formatBytes } from "../format";
 import type { Operation } from "./useOperation";
@@ -10,7 +11,7 @@ export function OperationProgress({ op, onPause, onDismiss }: { op: Operation; o
     return (
       <div className="yi-op yi-op--ended">
         <span className={op.finished.cancelled ? "yi-op-note" : "yi-op-error"}>
-          {op.finished.cancelled ? t("Cancelled.") : t("Installation failed: {error}", { error: op.finished.error ?? "" })}
+          {op.finished.cancelled ? t("Cancelled.") : t("Installation failed: {error}", { error: installerError(op.finished.error ?? "") })}
         </span>
         <Button variant="ghost" onClick={onDismiss}>
           {t("Dismiss")}

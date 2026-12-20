@@ -38,6 +38,16 @@ body,
   gap: var(--sp-space-xs);
 }
 
+.yi-language-picker {
+  max-width: 10rem;
+  color: var(--sp-text);
+  background: var(--sp-surface-1);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-sm);
+  padding: 2px var(--sp-space-xs);
+  font: inherit;
+}
+
 .yi-bell {
   position: relative;
   display: flex;

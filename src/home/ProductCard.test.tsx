@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { Product } from "../api";
 import { ProductCard, type ProductActions } from "./ProductCard";
 
-vi.mock("substrate-platform-ui", async () => {
+vi.mock("substrate-platform-ui", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("substrate-platform-ui")>();
   const { createElement } = await import("react");
   return {
+    ...actual,
     Button: ({ children }: { children: React.ReactNode }) => createElement("button", null, children),
     ContextMenu: () => null,
     Icon: () => null,

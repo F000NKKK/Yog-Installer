@@ -1,0 +1,100 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import ts from "typescript";
+import { afterEach, describe, expect, it } from "vitest";
+import { availableLocales, resolvedLocale, setLocale, t } from "substrate-platform-ui";
+
+import { installerError } from "./installerError";
+import { ru } from "./ru";
+import { zh } from "./zh";
+
+function* files(dir: string, match: RegExp): Iterable<string> {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) yield* files(path, match);
+    else if (match.test(path)) yield path;
+  }
+}
+
+function collect(node: ts.Node, keys: Set<string>) {
+  if (ts.isStringLiteralLike(node)) keys.add(node.text);
+  if (ts.isConditionalExpression(node)) {
+    collect(node.whenTrue, keys);
+    collect(node.whenFalse, keys);
+  }
+}
+
+function appKeys() {
+  const keys = new Set<string>();
+  for (const path of files("src", /(?<!\.test)\.tsx?$/)) {
+    const input = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+    function walk(node: ts.Node) {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) &&
+          ["t", "tn", "withShortcut"].includes(node.expression.text)) {
+        const first = node.expression.text === "tn" ? 1 : 0;
+        for (const arg of node.arguments.slice(first, node.expression.text === "tn" ? 3 : first + 1)) {
+          collect(arg, keys);
+        }
+      }
+      ts.forEachChild(node, walk);
+    }
+    walk(input);
+  }
+  return keys;
+}
+
+function placeholders(value: string) {
+  return [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
+}
+
+afterEach(() => setLocale(null));
+
+describe("language parity", () => {
+  it("keeps English as the source and offers Russian and Simplified Chinese", () => {
+    expect(availableLocales().map((entry) => entry.id).sort()).toEqual(["en", "ru", "zh"]);
+    for (const [locale, text] of [["en", "Check for updates"], ["ru-RU", "Проверить наличие обновлений"], ["zh-CN", "检查更新"], ["zh-Hans", "检查更新"]]) {
+      setLocale(locale);
+      expect(t("Check for updates")).toBe(text);
+      expect(resolvedLocale()).toBe(locale.split("-")[0]);
+    }
+  });
+
+  it("has the same nonempty keys and placeholders in both translation catalogs", () => {
+    expect(Object.keys(zh).sort()).toEqual(Object.keys(ru).sort());
+    for (const key of Object.keys(ru) as (keyof typeof ru)[]) {
+      for (const value of [ru[key], zh[key]]) {
+        expect(value.trim()).not.toBe("");
+        expect(placeholders(value), key).toEqual(placeholders(key));
+      }
+    }
+  });
+
+  it("translates every static app message and every catalog title and description", () => {
+    const keys = appKeys();
+    const catalog = readFileSync("catalog/catalog.toml", "utf8");
+    for (const field of catalog.matchAll(/^(?:name|description) = "([^"]+)"$/gm)) keys.add(field[1]);
+    const missing = [...keys].filter((key) => !Object.prototype.hasOwnProperty.call(ru, key));
+    expect(missing.sort()).toEqual([]);
+  });
+
+  it("translates static application errors from the Rust commands and installer core", () => {
+    const keys = new Set<string>();
+    for (const dir of ["src-tauri/src", "crates/yog-installer-core/src"]) {
+      for (const path of files(dir, /\.rs$/)) {
+        const code = readFileSync(path, "utf8").split("#[cfg(test)]")[0];
+        for (const result of code.matchAll(/(?:Err|ok_or)\(\s*"([^"]+)"/g)) keys.add(result[1]);
+      }
+    }
+    expect([...keys].filter((key) => !Object.prototype.hasOwnProperty.call(ru, key)).sort()).toEqual([]);
+  });
+
+  it("localizes installer errors and leaves external diagnostic details readable", () => {
+    setLocale("zh-CN");
+    expect(installerError("The installed version changed. Refresh and try again.")).toContain("请刷新");
+    expect(installerError("APT upgrade failed (exit status: 100): dpkg detail")).toBe("APT 更新失败（exit status: 100）：dpkg detail");
+    setLocale("ru");
+    expect(installerError(new Error("network detail"))).toBe("Технические сведения: network detail");
+    setLocale("en");
+    expect(installerError("No Yog IDLE update is available.")).toBe("No Yog IDLE update is available.");
+  });
+});

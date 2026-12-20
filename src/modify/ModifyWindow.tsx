@@ -1,3 +1,4 @@
+import { installerError } from "../locales/installerError";
 import { useEffect, useState } from "react";
 import { Button, IconButton, Icon, Tab, useT } from "substrate-platform-ui";
 import type { Mode, Product, Selection, Snapshot } from "../api";
@@ -57,10 +58,10 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
   ];
 
   return (
-    <div className="yi-modify" role="dialog" aria-label={product.name}>
+    <div className="yi-modify" role="dialog" aria-label={t(product.name)}>
       <header className="yi-modify-header" data-tauri-drag-region>
         <span data-tauri-drag-region>
-          {installing ? t("Installing") : t("Modifying")} — {product.name} — {product.installed ?? product.latest}
+          {installing ? t("Installing") : t("Modifying")} — {t(product.name)} — {product.installed ?? product.latest}
         </span>
         <IconButton title={t("Close")} onClick={onClose}>
           <Icon name="close" />
@@ -75,7 +76,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
       </nav>
       <div className="yi-modify-body">
         <main className="yi-modify-page">
-          {error && <p className="yi-op-error">{error}</p>}
+          {error != null && <p className="yi-op-error">{installerError(error)}</p>}
           {selection && page === "workloads" && <WorkloadsTab workloads={workloads} chosen={selection.workloads} onToggle={toggleWorkload} />}
           {selection && page === "components" && <ComponentsTab components={snapshot.components} groups={snapshot.groups} reasons={reasons} onSet={setComponent} />}
           {page === "languages" && <LanguagePacksTab />}

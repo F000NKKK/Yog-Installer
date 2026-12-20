@@ -19,11 +19,11 @@ export function NewsPanel({ news, locale }: { news: News[]; locale: string }) {
       {news.map((n) => (
         <article key={`${n.of}-${n.version}`} className="yi-news-item">
           <button type="button" className="yi-link yi-news-title" disabled={!n.url} onClick={() => n.url && void openLink(n.url)}>
-            {n.title ?? `${n.of} ${n.version}`}
+            {n.title ?? `${t(n.of)} ${n.version}`}
           </button>
           <div className="yi-muted yi-news-meta">
             <span className="yi-news-of">
-              {n.of} · {n.version}
+              {t(n.of)} · {n.version}
             </span>
             {n.published && <time dateTime={n.published}>{date(n.published)}</time>}
           </div>

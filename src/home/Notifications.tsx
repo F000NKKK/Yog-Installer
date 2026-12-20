@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon, IconButton, useT } from "substrate-platform-ui";
+import { installerError } from "../locales/installerError";
 
 /**
  * The title bar's bell, as Visual Studio Installer's: its count is what
@@ -37,7 +38,7 @@ export function Notifications({ messages }: { messages: string[] }) {
           {shown.map((m) => (
             <div key={m} className="yi-flyout-item">
               <Icon name="warning" size={14} className="yi-flyout-icon" />
-              <span>{m}</span>
+              <span>{installerError(m)}</span>
               <IconButton title={t("Dismiss")} onClick={() => setDismissed((d) => new Set([...d, m]))}>
                 <Icon name="close" size={12} />
               </IconButton>

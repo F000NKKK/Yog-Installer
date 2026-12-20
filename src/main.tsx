@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { ThemeProvider } from "substrate-platform-ui";
 import App from "./App";
 import "./locales/ru";
+import "./locales/zh";
 
 // The webview's own menu (Back / Reload / Inspect) isn't the Installer's.
 document.addEventListener("contextmenu", (e) => {
