@@ -13,7 +13,7 @@
 
 [English](README.md) · [Русский](README.ru.md) · **简体中文**
 
-[快速开始](#快速开始) · [组件](#可安装内容) · [1.6.0 预览](#160-的新增功能) · [构建](#从源码构建)
+[快速开始](#快速开始) · [组件](#可安装内容) · [构建](#从源码构建) · [更新日志](CHANGELOG.md)
 
 </div>
 
@@ -21,10 +21,10 @@
 
 ## 快速开始
 
-1. 打开 [GitHub Releases][releases]，下载适合你系统的安装程序。最新已发布版本为 **v1.5.0**；**1.6.0** 仍在开发中。
-2. 运行安装包：
-   - **Linux（x86-64）：** `chmod +x ./Yog.Installer_1.5.0_amd64.AppImage && ./Yog.Installer_1.5.0_amd64.AppImage`
-   - **Windows（x64）：** 运行 `Yog.Installer_1.5.0_x64-setup.exe`。
+1. 打开 [GitHub Releases][releases]，下载适合你系统的安装程序。
+2. 运行下载的软件包：
+   - **Linux（x86-64）：** `chmod +x ./Yog.Installer_VERSION_amd64.AppImage && ./Yog.Installer_VERSION_amd64.AppImage` 请用实际下载的 AppImage 文件名替换下面的示例。
+   - **Windows（x64）：** 运行下载的 `*_x64-setup.exe`。
    - **macOS（Intel 和 Apple Silicon）：** 解压 `Yog.Installer_universal.app.tar.gz` 后打开应用。
 3. 选择 **Yog IDLE**、**模组开发**工具组，或所需的单独组件。安装完成后，可在安装程序中启动 Yog IDLE。
 
@@ -38,14 +38,6 @@
 | 单独组件 | JDK 17、21 或 25、SDK、运行时调试符号和目录中的其他组件 |
 
 安装程序会在安装前检查兼容性，并支持续传中断的下载。由安装程序管理的文件通常保存在 `~/.yog`（或 `$YOG_HOME`）。`components.ydata` 记录已安装组件；安装程序不会修改 `local.toml` 中的本机配置。系统软件包单独管理。
-
-## 1.6.0 的新增功能
-
-- **Linux：系统管理的 Yog IDLE。** 若已安装 `yog-idle` Debian 软件包，可直接启动，不会安装第二份。安装程序优先使用已配置的 APT 源提供的更新。如果没有较新版本，可以从官方 GitHub Releases 下载适用于 amd64 的稳定版 `.deb`，验证 SHA-256、软件包名称、版本和架构，再交给 APT 升级。两种升级方式都需要通过 Polkit 获得系统授权。修复和卸载系统软件包仍由 APT 负责。安装本地 `.deb` 不会添加 APT 软件源。
-- **Linux：修复 AppImage 菜单快捷方式。** 打开新版 AppImage 即可刷新已有的 Yog Installer 菜单快捷方式和图标，无需重新安装 AppImage，也不会修改其他快捷方式。
-- **安装程序语言：** 英语、俄语和简体中文。此说明仅适用于 Yog Installer，不代表独立应用 Yog IDLE 的语言支持。
-
-详见 [1.6.0 发行说明](docs/releases/1.6.0.md)。
 
 ## 从源码构建
 

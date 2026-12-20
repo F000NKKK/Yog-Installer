@@ -1,0 +1,27 @@
+# Changelog
+
+## [1.6.0]
+
+### Added
+
+- Detect and launch the system-installed `yog-idle` Debian package without installing a second copy.
+- Upgrade that package through APT with Polkit authorization. If no configured APT source offers a newer version, verify the official stable GitHub amd64 package before passing it to APT.
+- Switch between English, Russian and Simplified Chinese from the title bar, or follow the system language.
+
+### Fixed
+
+- Reopening the Linux AppImage repairs a missing or invalid application-menu icon without reinstalling the AppImage.
+
+### Changed
+
+- Build against Substrate Platform 0.4.1 and Rust 1.100.0.
+
+See the [1.6.0 release notes](docs/releases/1.6.0.md) for details.
+
+## [1.5.0] and earlier
+
+See the [GitHub release archive][releases] for previous releases and downloads.
+
+[1.6.0]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.6.0
+[1.5.0]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.5.0
+[releases]: https://github.com/F000NKKK/Yog-Installer/releases

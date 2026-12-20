@@ -13,7 +13,7 @@
 
 **English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
-[Quick start](#quick-start) · [Components](#what-you-can-install) · [Build](#build-from-source)
+[Quick start](#quick-start) · [Components](#what-you-can-install) · [Build](#build-from-source) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -21,10 +21,10 @@
 
 ## Quick start
 
-1. Open [GitHub Releases][releases] and download the installer for your system. The latest published version is **v1.5.0**; **1.6.0** is the development version described below.
-2. Run the package:
-   - **Linux (x86-64):** `chmod +x ./Yog.Installer_1.5.0_amd64.AppImage && ./Yog.Installer_1.5.0_amd64.AppImage`
-   - **Windows (x64):** run `Yog.Installer_1.5.0_x64-setup.exe`.
+1. Open [GitHub Releases][releases] and download the installer for your system.
+2. Run the downloaded package:
+   - **Linux (x86-64):** `chmod +x ./Yog.Installer_VERSION_amd64.AppImage && ./Yog.Installer_VERSION_amd64.AppImage` Use the downloaded AppImage filename in the command.
+   - **Windows (x64):** run the downloaded `*_x64-setup.exe`.
    - **macOS (Intel and Apple Silicon):** extract `Yog.Installer_universal.app.tar.gz` and open the extracted app.
 3. Choose **Yog IDLE**, the **Mod development** workload, or individual tools. Install what you selected, then launch Yog IDLE from the Installer.
 
