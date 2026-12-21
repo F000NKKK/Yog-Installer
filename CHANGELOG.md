@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.7.0]
+
+### Changed
+
+- Use Substrate Platform 0.5.1 and released Yog SDK crates with Rust 1.100.0.
+- Detect and install the required Rust toolchain explicitly without replacing the user's default toolchain.
+- Negotiate regional language variants using Substrate's shared locale registry.
+
+### Fixed
+
+- Translate Rust catalog channel mismatches and nested installation errors in English, Russian and Simplified Chinese.
+
+See the [1.7.0 release notes](docs/releases/1.7.0.md).
+
 ## [1.6.2]
 
 ### Fixed
@@ -35,6 +49,7 @@ See the [1.6.0 release notes](docs/releases/1.6.0.md) for details.
 
 See the [GitHub release archive][releases] for previous releases and downloads.
 
+[1.7.0]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.7.0
 [1.6.2]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.6.2
 [1.6.1]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.6.1
 [1.6.0]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.6.0

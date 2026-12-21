@@ -19,6 +19,8 @@
 
 ---
 
+[1.7.0 发布说明](docs/zh-CN/releases/1.7.0.md)介绍了更新后的 Rust 工具链检测和 Substrate Platform 0.5.1。
+
 ## 快速开始
 
 1. 打开 [GitHub Releases][releases]，下载适合你系统的安装程序。

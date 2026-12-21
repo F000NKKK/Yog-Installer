@@ -8,34 +8,43 @@ name: Release
 on:
   push:
     tags: ["v*"]
+    branches: [master]
+    paths: [binary-release-request.json]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
 
 jobs:
-  # The release first, once: every build then uploads into it. Builds that
-  # each looked for it and created their own made two releases of one tag.
+  # Validate the exact source first. A branch request may change only the
+  # request file and must point to its already verified parent commit.
   release:
+    if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      tag: ${{ steps.prepare.outputs.tag }}
+      source_sha: ${{ steps.prepare.outputs.source_sha }}
+      release_id: ${{ steps.prepare.outputs.release_id }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Validate tag and publish release notes
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Validate source and prepare release draft
+        id: prepare
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          version=$(jq -er .version src-tauri/tauri.conf.json)
-          notes="docs/releases/$version.md"
-          if [[ "$RELEASE_TAG" != "v$version" ]] || [[ ! -s "$notes" ]]; then
-            echo "Release tag must match the application version and have release notes: $notes" >&2
-            exit 1
-          fi
-          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
-            gh release create "$RELEASE_TAG" --verify-tag --title "Yog Installer $RELEASE_TAG" --notes-file "$notes"
+        run: bash .github/scripts/prepare-release.sh "Yog Installer" "verify.yml"
 
   build:
     needs: release
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -52,11 +61,12 @@ jobs:
       # layout the Installer's `../` and `../../` paths name.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.release.outputs.source_sha }}
           path: yog/Yog-Installer
       - uses: actions/checkout@v4
         with:
           repository: F000NKKK/Substrate-Platform
-          ref: 81a0c1527c4dc4e218de1cefc55652effbc9be79 # Substrate 0.5.0 + locale negotiation
+          ref: 420f1524abbab8f1f509b4329f4d1e912714466f # Substrate Platform 0.5.1
           path: Substrate-Platform
 
       - name: Linux libraries
@@ -89,18 +99,37 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: yog/Yog-Installer
-          tagName: ${{ github.ref_name }}
-          releaseName: "Yog Installer ${{ github.ref_name }}"
-          releaseDraft: false
-          prerelease: false
+          releaseId: ${{ needs.release.outputs.release_id }}
           args: ${{ matrix.args }}
 
   catalog:
-    needs: build
+    needs: [release, build]
+    permissions:
+      contents: write
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.source_sha }}
       - name: The channel's catalog
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.ref_name }}" catalog/catalog.toml --clobber
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+        run: gh release upload "$RELEASE_TAG" catalog/catalog.toml --clobber
+
+  publish:
+    needs: [release, build, catalog]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.source_sha }}
+      - name: Publish only after all platform packages are attached
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          SOURCE_SHA: ${{ needs.release.outputs.source_sha }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
+        run: bash .github/scripts/publish-release.sh
