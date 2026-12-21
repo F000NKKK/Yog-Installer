@@ -154,6 +154,7 @@ export const zh = {
   "the server can't resume this download — it starts over next time": "服务器不支持续传，下次将重新下载。",
   "installing stopped": "安装已中断。",
   "the download is damaged": "下载的文件已损坏。",
+  "catalog: Rust toolchain and targets must use the same channel": "目录：Rust 工具链和编译目标必须使用同一发行渠道。",
   "Rust has no toolchain for this platform": "此平台没有对应的 Rust 工具链。",
   "no home folder": "找不到用户主目录。",
   "the .app has no name": "此 .app 没有名称。",

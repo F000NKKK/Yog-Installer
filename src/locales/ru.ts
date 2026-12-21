@@ -162,6 +162,7 @@ export const ru = {
   "the server can't resume this download — it starts over next time": "Сервер не поддерживает докачку. Следующая попытка начнется заново.",
   "installing stopped": "Установка прервана.",
   "the download is damaged": "Скачанный файл поврежден.",
+  "catalog: Rust toolchain and targets must use the same channel": "Каталог: набор инструментов Rust и целевые платформы должны использовать один и тот же канал.",
   "Rust has no toolchain for this platform": "Для этой платформы нет набора инструментов Rust.",
   "no home folder": "Не найдена домашняя папка.",
   "the .app has no name": "У пакета .app нет имени.",

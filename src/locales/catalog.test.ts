@@ -88,6 +88,20 @@ describe("language parity", () => {
     expect([...keys].filter((key) => !Object.prototype.hasOwnProperty.call(ru, key)).sort()).toEqual([]);
   });
 
+  it("translates Rust catalog errors directly and inside channel refresh diagnostics", () => {
+    const error = "catalog: Rust toolchain and targets must use the same channel";
+    const wrapped = "The channel's catalog couldn't be refreshed: " + error;
+    for (const [locale, message] of [
+      ["ru", "Каталог: набор инструментов Rust и целевые платформы должны использовать один и тот же канал."],
+      ["zh", "目录：Rust 工具链和编译目标必须使用同一发行渠道。"],
+    ]) {
+      setLocale(locale);
+      expect(installerError(error)).toBe(message);
+      expect(installerError(wrapped)).toContain(message);
+      expect(installerError("The channel's catalog couldn't be refreshed: network status 503")).toContain("network status 503");
+    }
+  });
+
   it("localizes installer errors and leaves external diagnostic details readable", () => {
     setLocale("zh-CN");
     expect(installerError("The installed version changed. Refresh and try again.")).toContain("请刷新");

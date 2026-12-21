@@ -16,7 +16,16 @@ export function installerError(error: unknown): string {
   if (Object.prototype.hasOwnProperty.call(ru, raw)) return t(raw);
   for (const [pattern, key, names] of FORMATTED_ERRORS) {
     const match = pattern.exec(raw);
-    if (match) return t(key, Object.fromEntries(names.map((name, i) => [name, match[i + 1]])));
+    if (match) {
+      const params = Object.fromEntries(names.map((name, i) => {
+        const value = match[i + 1];
+        // A catalog validation error is an app message, even when wrapped
+        // in refresh context; unknown diagnostics and tool output stay literal.
+        return [name, name === "details" && key === "Could not refresh the installer catalog: {details}" &&
+          Object.prototype.hasOwnProperty.call(ru, value) ? t(value) : value];
+      }));
+      return t(key, params);
+    }
   }
   return t("Technical details: {details}", { details: raw });
 }
