@@ -41,8 +41,7 @@ export default function App() {
 
   useEffect(() => load(false), [load]);
   useEffect(() => {
-    const language = resolvedLocale();
-    document.documentElement.lang = language === "zh" ? "zh-Hans" : language;
+    document.documentElement.lang = resolvedLocale();
     document.title = t("Yog Installer");
   }, [locale]);
 

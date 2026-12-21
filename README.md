@@ -43,6 +43,8 @@ Installer checks compatibility before installing. If a download is interrupted, 
 
 Use Node.js 22, Rust 1.100.0 and your platform's Tauri system dependencies. Use the same checkout layout and dependency revisions as the [release workflow](.github/workflows/release.yml).
 
+Rust crates are resolved from crates.io; the Substrate UI checkout remains a local source dependency.
+
 <details>
 <summary>Checkout layout and commands</summary>
 
@@ -50,8 +52,7 @@ Use Node.js 22, Rust 1.100.0 and your platform's Tauri system dependencies. Use 
 workspace/
 ├── Substrate-Platform/
 └── yog/
-    ├── Yog-Installer/
-    └── Yog-Mod-Loader/
+    └── Yog-Installer/
 ```
 
 From `yog/Yog-Installer`:

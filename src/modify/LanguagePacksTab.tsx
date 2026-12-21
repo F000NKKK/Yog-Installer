@@ -9,7 +9,7 @@ export function LanguagePacksTab() {
       {availableLocales().map(({ id, name }) => (
         <label key={id} className="yi-component">
           <input type="checkbox" checked disabled />
-          <span className="yi-component-name" lang={id === "zh" ? "zh-Hans" : id}>{name}</span>
+          <span className="yi-component-name" lang={id}>{name}</span>
         </label>
       ))}
     </div>

@@ -43,6 +43,8 @@
 
 需要 Node.js 22、Rust 1.100.0 以及对应平台的 Tauri 系统依赖。仓库布局和依赖版本请参照[发布工作流](.github/workflows/release.yml)。
 
+Rust crate 通过 crates.io 获取；只有 Substrate UI 使用本地源码依赖。
+
 <details>
 <summary>目录结构和命令</summary>
 
@@ -50,8 +52,7 @@
 workspace/
 ├── Substrate-Platform/
 └── yog/
-    ├── Yog-Installer/
-    └── Yog-Mod-Loader/
+    └── Yog-Installer/
 ```
 
 在 `yog/Yog-Installer` 目录中运行：

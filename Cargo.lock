@@ -530,7 +530,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.9",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1374,6 +1374,12 @@ dependencies = [
  "http-body",
  "pin-project-lite",
 ]
+
+[[package]]
+name = "http-range"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "094497de5e699d605388519b2b6f00ee17bd079043eb6de017d17e62ebcb701b"
 
 [[package]]
 name = "httparse"
@@ -2955,9 +2961,9 @@ dependencies = [
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -2977,18 +2983,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3293,9 +3299,9 @@ dependencies = [
 
 [[package]]
 name = "substrate-host-contract"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ebabcfb1d39b1733ebc6b4fa91dd21f85fcc548181f4db208fa3cd946ed66844"
+checksum = "b1b58252b1ee545888629d45bebc286c29babf3eb65e58562590526513d5d56e"
 dependencies = [
  "substrate-message",
  "substrate-process",
@@ -3528,6 +3534,7 @@ dependencies = [
  "gtk",
  "heck 0.5.0",
  "http",
+ "http-range",
  "jni",
  "libc",
  "log",
@@ -3686,9 +3693,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-substrate"
-version = "0.1.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d598457d03c637d592223857c0839bfabbb79a2a364f9782b5ec75cb55155037"
+checksum = "d143d53b06449f30480703108a3ea03560d69b5c1c2132ada091fcbe61a187b3"
 dependencies = [
  "serde",
  "substrate-host-contract",
@@ -5007,25 +5014,33 @@ dependencies = [
 
 [[package]]
 name = "yog-codegen"
-version = "0.5.0"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "576c619beef7194da4e37aaf073bf02ef3874a27d02f2f57b6b0442315c3583f"
 
 [[package]]
 name = "yog-codegen-java"
-version = "0.5.0"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23b177a37bc93aaa1ca80eefdb881481183180bfc5fb4882769591678fd366b7"
 dependencies = [
  "yog-codegen",
 ]
 
 [[package]]
 name = "yog-codegen-typescript"
-version = "0.5.0"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fec36b5aa403eec5923a1cfa2e65635f285e266c564abf23e0053cd9505e4420"
 dependencies = [
  "yog-codegen",
 ]
 
 [[package]]
 name = "yog-data"
-version = "0.14.0"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b154e4564834a83804d188cb3cf00b6044d68d931bb080bc3a74984a8fb070ac"
 dependencies = [
  "substrate-data",
  "yog-codegen",
@@ -5036,7 +5051,9 @@ dependencies = [
 
 [[package]]
 name = "yog-home"
-version = "0.10.0"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44070ef875d5e9e85ecce748850c395f8e44eacc44a4c44cb759d572981a8a7f"
 dependencies = [
  "dirs",
  "semver",
@@ -5048,7 +5065,9 @@ dependencies = [
 
 [[package]]
 name = "yog-ids"
-version = "0.10.1"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bd3972b7c293ec98921dce4b40508ae83bde958a8bdb2aeaad5fd468e150712e"
 dependencies = [
  "const_format",
  "yog-codegen",
@@ -5104,14 +5123,18 @@ dependencies = [
 
 [[package]]
 name = "yog-logging"
-version = "0.7.0"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e5912efcb15b177f2d0662dde482504e0dd7cad316b2fcbb613b855fab93e95"
 dependencies = [
  "yog-sync",
 ]
 
 [[package]]
 name = "yog-sync"
-version = "0.8.0"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f35d6e09f12f1dcf947bab550f8f36ece9a50427e682989a72fae88b2288454c"
 
 [[package]]
 name = "yoke"

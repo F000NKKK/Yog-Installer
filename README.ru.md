@@ -43,6 +43,8 @@ Installer проверяет совместимость до установки 
 
 Понадобятся Node.js 22, Rust 1.100.0 и системные зависимости Tauri для вашей ОС. Расположите репозитории и выберите версии зависимостей как в [сценарии сборки релизов](.github/workflows/release.yml).
 
+Rust-крейты берутся из crates.io; только интерфейс Substrate подключается из исходного репозитория.
+
 <details>
 <summary>Структура каталогов и команды</summary>
 
@@ -50,8 +52,7 @@ Installer проверяет совместимость до установки 
 workspace/
 ├── Substrate-Platform/
 └── yog/
-    ├── Yog-Installer/
-    └── Yog-Mod-Loader/
+    └── Yog-Installer/
 ```
 
 Из каталога `yog/Yog-Installer`:

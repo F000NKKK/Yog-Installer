@@ -20,10 +20,12 @@ it("switches all three languages through the shared menu and restores focus", as
     await act(async () => { root.render(<LanguagePicker />); });
     const trigger = box.querySelector<HTMLButtonElement>(".sp-icon-btn")!;
     expect(trigger.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
-    for (const [locale, label, name] of [["ru", "Язык", "Русский"], ["zh", "语言", "简体中文"], ["en", "Language", "English"]]) {
+    for (const [locale, label, name] of [["ru", "Язык", "Русский"], ["zh-CN", "语言", "简体中文"], ["en", "Language", "English"]]) {
       await act(async () => { trigger.click(); });
       const items = [...box.querySelectorAll<HTMLButtonElement>(".sp-contextmenu button")];
       expect(items).toHaveLength(4);
+      expect(items.filter((item) => item.textContent?.includes("简体中文"))).toHaveLength(1);
+      expect(items.find((item) => item.textContent?.includes("简体中文"))?.querySelector("span[lang]")?.getAttribute("lang")).toBe("zh-CN");
       expect(trigger.getAttribute("aria-expanded")).toBe("true");
       expect(items.find((item) => item.querySelector('[aria-current="true"]'))).toBe(document.activeElement);
       await act(async () => { items.find((item) => item.textContent?.includes(name))!.click(); });

@@ -1,7 +1,7 @@
 # Builds Yog Installer for Linux, Windows and macOS and attaches the packages
 # — and the catalog, the channel installers already out there refresh from —
-# to the release of the pushed tag (v0.1.0, …). Yog-Mod-Loader is checked
-# out next to it in `yog/`, Substrate-Platform beside `yog/`, as on a
+# to the release of the pushed tag (v0.1.0, …). Substrate-Platform is
+# checked out beside `yog/`, as on a
 # developer's machine.
 name: Release
 
@@ -56,13 +56,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: F000NKKK/Substrate-Platform
-          ref: 7de587644211d817af7736aabc7efa9c5c4e33ca # v0.4.1
+          ref: 81a0c1527c4dc4e218de1cefc55652effbc9be79 # Substrate 0.5.0 + locale negotiation
           path: Substrate-Platform
-      - uses: actions/checkout@v4
-        with:
-          repository: F000NKKK/Yog-Mod-Loader
-          ref: a8e9f64c86b085a2945223655834c30332b7a4d9
-          path: yog/Yog-Mod-Loader
 
       - name: Linux libraries
         if: runner.os == 'Linux'

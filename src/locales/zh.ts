@@ -1,4 +1,4 @@
-import { registerTranslations } from "substrate-platform-ui";
+import { ZH, registerTranslations } from "substrate-platform-ui";
 import type { ru } from "./ru";
 
 export const zh = {
@@ -169,4 +169,4 @@ export const zh = {
   "cancelled": "已取消。"
 } satisfies Record<keyof typeof ru, string>;
 
-registerTranslations({ id: "zh", name: "简体中文" }, zh);
+registerTranslations(ZH, zh);

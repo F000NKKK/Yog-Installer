@@ -69,7 +69,7 @@ export function LanguagePicker() {
             onClose={closeAndRestoreFocus}
             items={options.map((option) => ({
               label: (
-                <span lang={option.id === "zh" ? "zh-Hans" : option.id || undefined} aria-current={option.id === selected ? "true" : undefined}>
+                <span lang={option.id || undefined} aria-current={option.id === selected ? "true" : undefined}>
                   {option.name}
                 </span>
               ),

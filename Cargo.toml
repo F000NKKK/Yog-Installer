@@ -14,18 +14,18 @@ repository = "https://github.com/F000NKKK/Yog-Installer"
 yog-installer-core = { path = "crates/yog-installer-core" }
 # Starting programs with the system's environment (not this AppImage's), from the platform.
 substrate-lock = "0.1.1"
-tauri-plugin-substrate = "0.1.0"
+tauri-plugin-substrate = "0.3.0"
 # Substrate's split crates: processes, the host contract (commands, events).
 substrate-process = "0.1.0"
-substrate-host-contract = "0.1.0"
+substrate-host-contract = "0.1.1"
 # Yog's home: what's installed (components.ydata) and where things go.
-yog-home = "0.10.0"
-yog-ids = "0.10.0"
+yog-home = "0.11.0"
+yog-ids = "0.11.0"
 # The generated files' header, as TypeScript.
-yog-codegen = "0.5.0"
-yog-codegen-typescript = "0.5.0"
+yog-codegen = "0.6.0"
+yog-codegen-typescript = "0.6.0"
 # The Installer's own files, binary Yog Data.
-yog-data = "0.14.0"
+yog-data = "0.15.0"
 # What `#[derive(Schema)]` expands to.
 substrate-data = "0.4.0"
 serde = { version = "1", features = ["derive"] }
@@ -42,11 +42,3 @@ flate2 = "1"
 lzma-rust2 = { version = "0.23", default-features = false, features = ["std", "xz"] }
 dirs = "7"
 libc = "0.2"
-
-# Yog's crates from the sibling checkout, as Yog-IDLE does.
-[patch.crates-io]
-yog-codegen = { path = "../Yog-Mod-Loader/rust/crates/yog-codegen" }
-yog-codegen-typescript = { path = "../Yog-Mod-Loader/rust/crates/yog-codegen-typescript" }
-yog-home = { path = "../Yog-Mod-Loader/rust/crates/yog-home" }
-yog-ids = { path = "../Yog-Mod-Loader/rust/crates/yog-ids" }
-yog-data = { path = "../Yog-Mod-Loader/rust/crates/yog-data" }

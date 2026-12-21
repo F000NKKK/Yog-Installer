@@ -51,11 +51,19 @@ afterEach(() => setLocale(null));
 
 describe("language parity", () => {
   it("keeps English as the source and offers Russian and Simplified Chinese", () => {
-    expect(availableLocales().map((entry) => entry.id).sort()).toEqual(["en", "ru", "zh"]);
-    for (const [locale, text] of [["en", "Check for updates"], ["ru-RU", "Проверить наличие обновлений"], ["zh-CN", "检查更新"], ["zh-Hans", "检查更新"]]) {
+    expect(availableLocales().map((entry) => entry.id).sort()).toEqual(["en", "ru", "zh-CN"]);
+    for (const [locale, expected, text] of [
+      ["en", "en", "Check for updates"],
+      ["ru-RU", "ru", "Проверить наличие обновлений"],
+      ["zh", "zh-CN", "检查更新"],
+      ["zh-CN", "zh-CN", "检查更新"],
+      ["zh-Hans", "zh-CN", "检查更新"],
+      ["zh-SG", "zh-CN", "检查更新"],
+      ["zh-Hant", "en", "Check for updates"],
+    ]) {
       setLocale(locale);
       expect(t("Check for updates")).toBe(text);
-      expect(resolvedLocale()).toBe(locale.split("-")[0]);
+      expect(resolvedLocale()).toBe(expected);
     }
   });
 

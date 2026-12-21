@@ -1,4 +1,4 @@
-import { registerTranslations } from "substrate-platform-ui";
+import { RU, registerTranslations } from "substrate-platform-ui";
 
 /**
  * Yog Installer in Russian — Visual Studio Installer's Russian words where
@@ -177,4 +177,4 @@ export const ru = {
   "cancelled": "Отменено.",
 } as const;
 
-registerTranslations({ id: "ru", name: "Русский" }, ru);
+registerTranslations(RU, ru);
