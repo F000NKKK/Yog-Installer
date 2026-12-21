@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/yog-installer-core", "src-tauri"]
 
 [workspace.package]
-version = "1.7.0"
+version = "1.8.0"
 edition = "2024"
 rust-version = "1.100.0"
 authors = ["F000NK"]
@@ -14,10 +14,10 @@ repository = "https://github.com/F000NKKK/Yog-Installer"
 yog-installer-core = { path = "crates/yog-installer-core" }
 # Starting programs with the system's environment (not this AppImage's), from the platform.
 substrate-lock = "0.1.1"
-tauri-plugin-substrate = "=0.3.1"
+tauri-plugin-substrate = "=0.3.2"
 # Substrate's split crates: processes, the host contract (commands, events).
 substrate-process = "0.1.0"
-substrate-host-contract = "0.1.1"
+substrate-host-contract = "0.1.2"
 # Yog's home: what's installed (components.ydata) and where things go.
 yog-home = "0.11.0"
 yog-ids = "0.11.0"

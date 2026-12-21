@@ -19,7 +19,7 @@
 
 ---
 
-В [заметках о версии 1.7.0](docs/ru/releases/1.7.0.md) описаны обновлённое определение Rust toolchain и Substrate Platform 0.5.1.
+В [заметках о версии 1.8.0](docs/ru/releases/1.8.0.md) описаны обновлённое определение Rust toolchain и Substrate Platform 0.5.2.
 
 ## Быстрый старт
 

@@ -1,6 +1,6 @@
 import { installerError } from "../locales/installerError";
 import { useEffect, useState } from "react";
-import { Button, IconButton, Icon, Tab, useT } from "substrate-platform-ui";
+import { Button, IconButton, Icon, SelectField, Tab, useT } from "substrate-platform-ui";
 import type { Mode, Product, Selection, Snapshot } from "../api";
 import { formatBytes } from "../format";
 import { ComponentsTab } from "./ComponentsTab";
@@ -111,10 +111,10 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
           <strong>{plan ? formatBytes(plan.downloadBytes) : "…"}</strong>
         </div>
         <div className="yi-modify-actions">
-          <select className="yi-mode" value={settings.mode} onChange={(e) => onSettings({ ...settings, mode: e.target.value as Mode })}>
-            <option value="installWhileDownloading">{t("Install while downloading")}</option>
-            <option value="downloadAllThenInstall">{t("Download all, then install")}</option>
-          </select>
+          <SelectField className="yi-mode" value={settings.mode} onChange={(value) => onSettings({ ...settings, mode: value as Mode })} options={[
+            { value: "installWhileDownloading", label: t("Install while downloading") },
+            { value: "downloadAllThenInstall", label: t("Download all, then install") },
+          ]} />
           {nothingToDo ? (
             // Nothing chosen differs from what's there: the button only leaves.
             <Button variant="primary" className="yi-modify-go" onClick={onClose}>

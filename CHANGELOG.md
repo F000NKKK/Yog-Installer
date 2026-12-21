@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.8.0]
+
+- Install Rust language intelligence and standard library sources as independent components of the required Rust 1.100.0 toolchain.
+- Offer an upgrade of an incompatible installed Yog CLI, including versions installed outside Installer; show the required version in the component list.
+- Verify the actual CLI executable and version after installation; honor the configured Cargo install root.
+- Use Substrate Platform 0.5.2 shared themed controls and context menus; fix localization and test dependency security advisories.
+
+[Release notes](docs/releases/1.8.0.md).
+
 ## [1.7.0]
 
 ### Changed

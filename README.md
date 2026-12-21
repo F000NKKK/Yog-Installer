@@ -19,7 +19,7 @@
 
 ---
 
-See the [1.7.0 release notes](docs/releases/1.7.0.md) for updated Rust toolchain detection and Substrate Platform 0.5.1.
+See the [1.8.0 release notes](docs/releases/1.8.0.md) for updated Rust toolchain detection and Substrate Platform 0.5.2.
 
 ## Quick start
 

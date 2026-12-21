@@ -230,17 +230,7 @@
 }
 
 .yi-mode {
-  border-radius: var(--sp-control-radius);
-  border: 1px solid var(--sp-control-border);
-  background: var(--sp-surface-2);
-  color: var(--sp-text);
-  font: inherit;
-  padding: 0 var(--sp-control-padding-x);
-}
-
-.yi-mode:focus-visible {
-  outline: none;
-  box-shadow: var(--sp-focus-ring);
+  min-width: 220px;
 }
 
 .yi-modify-go {
