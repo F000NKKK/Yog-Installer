@@ -123,6 +123,30 @@ pub fn installed(catalog: &Catalog, managed: &Components, system: &dyn System) -
             }
             continue;
         }
+        if matches!(&c.source, Source::Crate { name } if name == "yog-cli") {
+            // Cargo's install receipt is not evidence that the CLI binary
+            // still exists or works. Reconcile against the actual executable,
+            // keeping ownership only when the detected path/version match.
+            let previous: Vec<_> = out.iter().filter(|f| f.id == c.id).cloned().collect();
+            out.retain(|f| f.id != c.id);
+            let candidate = cli_installed(system, &previous);
+            if let Some((version, path)) = candidate {
+                let managed = previous.iter().any(|f| {
+                    f.version == version
+                        && f.managed
+                        && f.path
+                            .as_ref()
+                            .is_some_and(|p| p.parent() == path.parent() || p == &path)
+                });
+                out.push(Found {
+                    id: c.id.clone(),
+                    version,
+                    path: Some(path),
+                    managed,
+                });
+            }
+            continue;
+        }
         if out.iter().any(|f| f.id == c.id) {
             continue;
         }
@@ -188,8 +212,12 @@ fn on_system(
                 .chain(["install", "--list"])
                 .collect::<Vec<_>>();
             let list = system.run(&bin.join(crate::machine::platform::exe("cargo")), &args)?;
-            crate_version(&list, name)
-                .map(|v| (v, Some(bin.join(crate::machine::platform::exe(name)))))
+            crate_version(&list, name).map(|v| {
+                (
+                    v,
+                    Some(cargo_install_bin(system).join(crate_executable(name))),
+                )
+            })
         }
         Source::Adoptium { major } => system_jdk(*major, system).map(|(v, p)| (v, Some(p))),
         Source::Zig => {
@@ -201,6 +229,43 @@ fn on_system(
         }
         Source::Github { .. } | Source::Git { .. } => None,
     }
+}
+
+/// The Cargo crate name and its binary are distinct for Yog CLI.
+pub(crate) fn crate_executable(name: &str) -> String {
+    crate::machine::platform::exe(if name == "yog-cli" { "yog" } else { name })
+}
+
+/// Explicit Cargo install root (if present), otherwise Cargo home.
+pub(crate) fn cargo_install_bin(system: &dyn System) -> PathBuf {
+    system
+        .env("CARGO_INSTALL_ROOT")
+        .map(PathBuf::from)
+        .map(|p| p.join("bin"))
+        .unwrap_or_else(|| cargo_bin(system))
+}
+
+/// Discover the CLI independently of Cargo's package database. Old receipts
+/// may hold the crate name rather than the binary; the parent is still useful.
+fn cli_installed(system: &dyn System, previous: &[Found]) -> Option<(String, PathBuf)> {
+    let exe = crate_executable("yog-cli");
+    let mut candidates = vec![cargo_install_bin(system).join(&exe)];
+    candidates.extend(previous.iter().filter_map(|f| {
+        let path = f.path.as_ref()?;
+        Some(path.parent()?.join(&exe))
+    }));
+    candidates.push(cargo_bin(system).join(&exe));
+    if let Some(path) = system.env("PATH") {
+        candidates.extend(std::env::split_paths(&path).map(|p| p.join(&exe)));
+    }
+    let mut seen = std::collections::HashSet::new();
+    candidates.retain(|p| seen.insert(p.clone()));
+    candidates.into_iter().find_map(|path| {
+        let output = system.run(&path, &["--version"])?;
+        let version = output.trim().strip_prefix("yog ")?;
+        semver::Version::parse(version).ok()?;
+        Some((version.to_owned(), path))
+    })
 }
 
 /// cargo's and rustup's folder: `$CARGO_HOME/bin`, else `~/.cargo/bin`.
@@ -293,6 +358,10 @@ mod tests {
             ),
             "cargo-zigbuild v0.20.1:\n    cargo-zigbuild\nyog-cli v0.47.1:\n    yog\n".into(),
         );
+        sys.runs.insert(
+            format!("{} --version", crate_executable("yog-cli")),
+            "yog 0.47.1\n".into(),
+        );
         sys.dirs.insert(
             "/usr/lib/jvm".into(),
             vec!["/usr/lib/jvm/java-21".into(), "/usr/lib/jvm/java-17".into()],
@@ -319,6 +388,45 @@ mod tests {
         assert_eq!(version("yog.jdk.25"), None);
         assert!(found.iter().all(|f| !f.managed));
     }
+    #[test]
+    fn cli_receipt_is_not_proof_of_a_working_installation() {
+        let catalog = Catalog::built_in();
+        let mut managed = Components::default();
+        managed.put(yog_home::components::Installed {
+            id: "yog.cli".into(),
+            version: "0.58.0".into(),
+            path: PathBuf::from("/home/u/.cargo/bin")
+                .join(crate::machine::platform::exe("yog-cli")),
+        });
+        let mut sys = Fake::default();
+        assert!(
+            !installed(&catalog, &managed, &sys)
+                .iter()
+                .any(|f| f.id == "yog.cli")
+        );
+        sys.runs.insert(
+            format!("{} --version", crate_executable("yog-cli")),
+            "yog 0.58.1\n".into(),
+        );
+        let current = installed(&catalog, &managed, &sys);
+        let cli = current.iter().find(|f| f.id == "yog.cli").unwrap();
+        assert_eq!(cli.version, "0.58.1");
+        assert_eq!(
+            cli.path,
+            Some(PathBuf::from("/home/u/.cargo/bin").join(crate_executable("yog-cli")))
+        );
+        assert!(!cli.managed);
+        sys.runs.insert(
+            format!("{} --version", crate_executable("yog-cli")),
+            "broken\n".into(),
+        );
+        assert!(
+            !installed(&catalog, &managed, &sys)
+                .iter()
+                .any(|f| f.id == "yog.cli")
+        );
+    }
+
     #[test]
     fn old_receipt_does_not_hide_the_new_external_toolchain() {
         let catalog = Catalog::built_in();

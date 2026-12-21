@@ -235,7 +235,9 @@ pub fn remove(
         (Item::Product(p), _) => {
             files::remove_product(p, &ctx.home.product_dir(&p.id, version), path, ctx)
         }
-        (_, Source::Crate { name }) => tools::cargo_uninstall(item.id(), name, rust_toolchain, ctx),
+        (_, Source::Crate { name }) => {
+            tools::cargo_uninstall(item.id(), name, rust_toolchain, path, ctx)
+        }
         (_, Source::Rustup { .. }) => tools::toolchain_uninstall(item.id(), version, ctx),
         (_, Source::RustTargets { targets, .. }) => {
             tools::targets_remove(item.id(), version, targets, ctx)

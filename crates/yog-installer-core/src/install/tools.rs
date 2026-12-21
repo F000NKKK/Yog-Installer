@@ -109,19 +109,34 @@ pub fn cargo_install(
     ctx: &Context,
 ) -> Result<PathBuf, String> {
     let cargo = ctx.cargo_bin.join(platform::exe("cargo"));
-    run::tool(
-        &cargo,
-        &cargo_install_args(name, version, toolchain),
-        ctx.cancel,
-        &ctx.output(id),
-    )?;
-    Ok(ctx.cargo_bin.join(platform::exe(name)))
+    let bin = crate::machine::detect::cargo_install_bin(&crate::machine::detect::RealSystem);
+    let root = bin.parent().ok_or("Cargo install root is missing")?;
+    let mut args = cargo_install_args(name, version, toolchain);
+    args.extend(["--root".to_owned(), root.to_string_lossy().into_owned()]);
+    run::tool(&cargo, &args, ctx.cancel, &ctx.output(id))?;
+    let executable = bin.join(crate::machine::detect::crate_executable(name));
+    if !executable.is_file() {
+        return Err(format!("Cargo did not install {}", executable.display()));
+    }
+    if name == "yog-cli" {
+        use crate::machine::detect::System;
+        let reported = crate::machine::detect::RealSystem.run(&executable, &["--version"]);
+        let expected = format!("yog {version}");
+        if !reported.as_deref().is_some_and(|v| v.trim() == expected) {
+            return Err(format!(
+                "{} did not report the expected {expected}",
+                executable.display()
+            ));
+        }
+    }
+    Ok(executable)
 }
 
 pub fn cargo_uninstall(
     id: &str,
     name: &str,
     toolchain: Option<&str>,
+    path: &std::path::Path,
     ctx: &Context,
 ) -> Result<(), String> {
     let cargo = ctx.cargo_bin.join(platform::exe("cargo"));
@@ -130,6 +145,15 @@ pub fn cargo_uninstall(
         .into_iter()
         .collect::<Vec<_>>();
     command.extend(args(&["uninstall", name]));
+    let bin = path
+        .parent()
+        .filter(|p| p.file_name().is_some_and(|n| n == "bin"))
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| {
+            crate::machine::detect::cargo_install_bin(&crate::machine::detect::RealSystem)
+        });
+    let root = bin.parent().ok_or("Cargo install root is missing")?;
+    command.extend(["--root".to_owned(), root.to_string_lossy().into_owned()]);
     run::tool(&cargo, &command, ctx.cancel, &ctx.output(id))
 }
 
