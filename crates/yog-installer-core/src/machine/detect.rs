@@ -93,7 +93,10 @@ pub fn installed(catalog: &Catalog, managed: &Components, system: &dyn System) -
         out.push(idle);
     }
     for c in &catalog.components {
-        if matches!(c.source, Source::Rustup { .. } | Source::RustTargets { .. }) {
+        if matches!(
+            c.source,
+            Source::Rustup { .. } | Source::RustTargets { .. } | Source::RustComponent { .. }
+        ) {
             // A receipt isn't proof the compiler or its targets still exist.
             // If the new toolchain was installed outside the Installer, prefer
             // that real version over an outdated receipt without taking ownership.
@@ -167,6 +170,10 @@ fn rust_source_at(source: &Source, version: &str) -> Source {
         Source::Rustup { .. } => Source::Rustup {
             toolchain: version.to_owned(),
         },
+        Source::RustComponent { component, .. } => Source::RustComponent {
+            toolchain: version.to_owned(),
+            component: component.clone(),
+        },
         Source::RustTargets { targets, .. } => Source::RustTargets {
             toolchain: version.to_owned(),
             targets: targets.clone(),
@@ -192,6 +199,24 @@ fn on_system(
             )?;
             version
                 .starts_with("rustc ")
+                .then(|| (toolchain.clone(), None))
+        }
+        Source::RustComponent {
+            toolchain,
+            component,
+        } => {
+            let list = system.run(
+                &bin.join(crate::machine::platform::exe("rustup")),
+                &["component", "list", "--installed", "--toolchain", toolchain],
+            )?;
+            list.lines()
+                .any(|line| {
+                    let name = line.trim();
+                    name == component
+                        || name
+                            .strip_prefix(component)
+                            .is_some_and(|suffix| suffix.starts_with('-'))
+                })
                 .then(|| (toolchain.clone(), None))
         }
         Source::RustTargets { toolchain, targets } => {
@@ -388,6 +413,42 @@ mod tests {
         assert_eq!(version("yog.jdk.25"), None);
         assert!(found.iter().all(|f| !f.managed));
     }
+    #[test]
+    fn minimal_toolchain_does_not_count_as_installed_intelligence() {
+        let catalog = Catalog::built_in();
+        let mut managed = Components::default();
+        managed.put(yog_home::components::Installed {
+            id: "rust.analyzer".into(),
+            version: "1.100.0".into(),
+            path: "/home/u/.cargo/bin".into(),
+        });
+        let mut sys = Fake::default();
+        let rustup = crate::machine::platform::exe("rustup");
+        sys.runs.insert(
+            format!("{rustup} run 1.100.0 rustc --version"),
+            "rustc 1.100.0 (build)".into(),
+        );
+        let list = format!("{rustup} component list --installed --toolchain 1.100.0");
+        sys.runs.insert(
+            list.clone(),
+            "cargo-x86_64-unknown-linux-gnu\nrustc-x86_64-unknown-linux-gnu\n".into(),
+        );
+        let minimal = installed(&catalog, &managed, &sys);
+        assert!(minimal.iter().any(|f| f.id == "rust.toolchain"));
+        assert!(
+            !minimal
+                .iter()
+                .any(|f| f.id == "rust.analyzer" || f.id == "rust.src")
+        );
+        sys.runs.insert(
+            list,
+            "rust-analyzer-x86_64-unknown-linux-gnu\nrust-src\n".into(),
+        );
+        let ready = installed(&catalog, &managed, &sys);
+        assert!(ready.iter().any(|f| f.id == "rust.analyzer" && f.managed));
+        assert!(ready.iter().any(|f| f.id == "rust.src" && !f.managed));
+    }
+
     #[test]
     fn cli_receipt_is_not_proof_of_a_working_installation() {
         let catalog = Catalog::built_in();

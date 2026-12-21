@@ -166,12 +166,11 @@ pub fn changes(
                 id,
                 version: to.clone(),
             }),
-            Some(f) if f.managed && crate::plans::compat::compare(to, &f.version).is_gt() => out
-                .push(Change::Update {
-                    id,
-                    from: f.version.clone(),
-                    to: to.clone(),
-                }),
+            Some(f) if requires_upgrade(catalog, &id, f, to) => out.push(Change::Update {
+                id,
+                from: f.version.clone(),
+                to: to.clone(),
+            }),
             Some(_) => {}
         }
     }
@@ -186,6 +185,23 @@ pub fn changes(
         });
     }
     out
+}
+
+/// External installations are normally left alone. Selecting a component
+/// whose declared compatibility floor isn't met is an explicit upgrade
+/// request in the Modify plan, not an unconditional takeover of all tools.
+fn requires_upgrade(catalog: &Catalog, id: &str, found: &Found, to: &str) -> bool {
+    use crate::plans::compat::compare;
+    if !compare(to, &found.version).is_gt() {
+        return false;
+    }
+    found.managed
+        || catalog
+            .component(id)
+            .and_then(|c| c.minimum_version.as_deref())
+            .is_some_and(|minimum| {
+                compare(&found.version, minimum).is_lt() && compare(to, minimum).is_ge()
+            })
 }
 
 /// `ids` with every component after the ones it requires.
@@ -232,7 +248,11 @@ mod tests {
         s.unchecked.insert("yog.sdk.loader".into());
         let all = s.components(&catalog);
         assert!(
-            all.contains("yog.cli") && all.contains("rust.targets") && all.contains("yog.jdk.21")
+            all.contains("yog.cli")
+                && all.contains("rust.targets")
+                && all.contains("yog.jdk.21")
+                && all.contains("rust.analyzer")
+                && all.contains("rust.src")
         );
         assert!(!all.contains("yog.sdk.loader") && !all.contains("yog.jdk.17"));
     }
@@ -276,11 +296,41 @@ mod tests {
     }
 
     #[test]
+    fn selected_incompatible_external_cli_is_upgraded() {
+        let catalog = Catalog::built_in();
+        let wanted = ["yog.cli".into(), "rust.toolchain".into()].into();
+        let latest = [
+            ("yog.cli".into(), "0.58.1".into()),
+            ("rust.toolchain".into(), "1.100.0".into()),
+        ]
+        .into();
+        let installed = [
+            found("yog.cli", "0.57.1", false),
+            found("rust.toolchain", "1.100.0", false),
+        ];
+        assert_eq!(
+            changes(&catalog, &wanted, &installed, &latest),
+            [Change::Update {
+                id: "yog.cli".into(),
+                from: "0.57.1".into(),
+                to: "0.58.1".into()
+            }]
+        );
+        let installed = [
+            found("yog.cli", "0.58.1", false),
+            found("rust.toolchain", "1.100.0", false),
+        ];
+        assert!(changes(&catalog, &wanted, &installed, &latest).is_empty());
+    }
+
+    #[test]
     fn the_installed_read_back_as_checkboxes() {
         let catalog = Catalog::built_in();
         let installed = [
             found("yog.cli", "0.47.1", false),
-            found("rust.toolchain", "1.99", false),
+            found("rust.toolchain", "1.100.0", false),
+            found("rust.analyzer", "1.100.0", false),
+            found("rust.src", "1.100.0", false),
             found("yog.jdk.17", "17", true),
         ];
         let s = Selection::of_installed(&catalog, "yog.idle", &installed);

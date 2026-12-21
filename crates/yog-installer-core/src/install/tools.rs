@@ -69,6 +69,35 @@ pub fn toolchain_uninstall(id: &str, toolchain: &str, ctx: &Context) -> Result<(
     )
 }
 
+pub fn component(
+    id: &str,
+    toolchain: &str,
+    component: &str,
+    ctx: &Context,
+) -> Result<PathBuf, String> {
+    run::tool(
+        &rustup(id, ctx)?,
+        &args(&["component", "add", "--toolchain", toolchain, component]),
+        ctx.cancel,
+        &ctx.output(id),
+    )?;
+    Ok(ctx.cargo_bin.clone())
+}
+
+pub fn component_remove(
+    id: &str,
+    toolchain: &str,
+    component: &str,
+    ctx: &Context,
+) -> Result<(), String> {
+    run::tool(
+        &rustup(id, ctx)?,
+        &args(&["component", "remove", "--toolchain", toolchain, component]),
+        ctx.cancel,
+        &ctx.output(id),
+    )
+}
+
 pub fn targets(
     id: &str,
     toolchain: &str,

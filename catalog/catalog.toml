@@ -4,7 +4,7 @@
 # says where they're published. See docs/design.md.
 
 # Bumped with every change: an Installer takes the newest of its own and the channel's.
-revision = 4
+revision = 5
 
 # ── Yog Installer itself: updated before anything else ─────────────────────
 
@@ -59,7 +59,7 @@ id = "yog.workload.mods"
 name = "Mod development"
 description = "Write, build, run and debug Yog mods in Rust: the Yog CLI, the Rust toolchain for every platform a .yog carries, and the game to test in."
 icon = "puzzle"
-required = ["yog.cli", "rust.toolchain"]
+required = ["yog.cli", "rust.toolchain", "rust.analyzer", "rust.src"]
 recommended = ["rust.targets", "zig", "cargo-zigbuild", "yog.sdk.loader", "yog.jdk.21"]
 optional = ["yog.jdk.17", "yog.jdk.25", "yog.symbols.runtime"]
 
@@ -68,7 +68,7 @@ id = "yog.workload.loader"
 name = "Loader development"
 description = "Work on Yog Mod Loader itself: its source and the JDK of every Minecraft version it runs on."
 icon = "layers"
-required = ["yog.sdk.loader", "rust.toolchain", "yog.jdk.17", "yog.jdk.21", "yog.jdk.25"]
+required = ["yog.sdk.loader", "rust.toolchain", "rust.analyzer", "rust.src", "yog.jdk.17", "yog.jdk.21", "yog.jdk.25"]
 recommended = ["rust.targets", "zig", "cargo-zigbuild", "yog.cli"]
 optional = ["yog.symbols.runtime"]
 
@@ -80,6 +80,22 @@ name = "Rust toolchain"
 description = "rustc and cargo — the version the Yog crates are built with."
 group = "build"
 source = { kind = "rustup", toolchain = "1.100.0" }
+
+[[component]]
+id = "rust.analyzer"
+name = "Rust language server"
+description = "rust-analyzer provides Rust code intelligence in Yog IDLE."
+group = "build"
+requires = ["rust.toolchain"]
+source = { kind = "rust-component", toolchain = "1.100.0", component = "rust-analyzer" }
+
+[[component]]
+id = "rust.src"
+name = "Rust standard library sources"
+description = "Standard library source code for navigation and documentation."
+group = "build"
+requires = ["rust.toolchain"]
+source = { kind = "rust-component", toolchain = "1.100.0", component = "rust-src" }
 
 [[component]]
 id = "rust.targets"
@@ -110,6 +126,7 @@ name = "Yog CLI"
 description = "yog build, yog run, yog serve — builds a mod into a .yog and runs it."
 group = "build"
 requires = ["rust.toolchain"]
+minimum_version = "0.58.1"
 source = { kind = "crate", name = "yog-cli" }
 
 [[component]]

@@ -198,7 +198,10 @@ fn replace_old(
 fn in_place(source: &Source) -> bool {
     matches!(
         source,
-        Source::Crate { .. } | Source::Rustup { .. } | Source::RustTargets { .. }
+        Source::Crate { .. }
+            | Source::Rustup { .. }
+            | Source::RustTargets { .. }
+            | Source::RustComponent { .. }
     )
 }
 

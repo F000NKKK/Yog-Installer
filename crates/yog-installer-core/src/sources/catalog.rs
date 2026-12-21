@@ -26,6 +26,11 @@ pub enum Source {
     Crate { name: String },
     /// A Rust toolchain, through rustup.
     Rustup { toolchain: String },
+    /// An independently installable Rust toolchain component, through rustup.
+    RustComponent {
+        toolchain: String,
+        component: String,
+    },
     /// Rust targets of a toolchain, through rustup.
     RustTargets {
         toolchain: String,
@@ -122,6 +127,10 @@ pub struct Component {
     /// Components it can't work without.
     #[serde(default)]
     pub requires: Vec<String>,
+    /// A selected component below this compatibility floor must be upgraded,
+    /// even if it was installed before Yog Installer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_version: Option<String>,
     pub source: Source,
 }
 
@@ -189,6 +198,15 @@ impl Catalog {
             && self.rust_toolchain() != Some(toolchain.as_str())
         {
             return Err("catalog: Rust toolchain and targets must use the same channel".into());
+        }
+        for component in &self.components {
+            if let Source::RustComponent { toolchain, .. } = &component.source
+                && self.rust_toolchain() != Some(toolchain.as_str())
+            {
+                return Err(
+                    "catalog: Rust toolchain and components must use the same channel".into(),
+                );
+            }
         }
         let mut ids = HashSet::new();
         let all = self

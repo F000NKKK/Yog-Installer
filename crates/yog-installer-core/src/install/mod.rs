@@ -79,7 +79,10 @@ pub fn asset<'r>(item: &Item, release: &'r Release) -> Option<&'r Asset> {
             .and_then(|suffix| release.asset_ending(suffix)),
         Source::Git { .. } => release.asset(SOURCE_ARCHIVE),
         Source::Adoptium { .. } | Source::Zig => release.assets.first(),
-        Source::Crate { .. } | Source::Rustup { .. } | Source::RustTargets { .. } => None,
+        Source::Crate { .. }
+        | Source::Rustup { .. }
+        | Source::RustTargets { .. }
+        | Source::RustComponent { .. } => None,
     }
 }
 
@@ -191,6 +194,13 @@ pub fn install(
             tools::cargo_install(item.id(), name, version, rust_toolchain, ctx)
         }
         (_, Source::Rustup { toolchain }) => tools::toolchain(item.id(), toolchain, ctx),
+        (
+            _,
+            Source::RustComponent {
+                toolchain,
+                component,
+            },
+        ) => tools::component(item.id(), toolchain, component, ctx),
         (_, Source::RustTargets { toolchain, targets }) => {
             tools::targets(item.id(), toolchain, targets, ctx)
         }
@@ -239,6 +249,9 @@ pub fn remove(
             tools::cargo_uninstall(item.id(), name, rust_toolchain, path, ctx)
         }
         (_, Source::Rustup { .. }) => tools::toolchain_uninstall(item.id(), version, ctx),
+        (_, Source::RustComponent { component, .. }) => {
+            tools::component_remove(item.id(), version, component, ctx)
+        }
         (_, Source::RustTargets { targets, .. }) => {
             tools::targets_remove(item.id(), version, targets, ctx)
         }
