@@ -27,6 +27,7 @@ const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig(async () => ({
   plugins: [react(), watchSubstrate()],
+  test: { setupFiles: ["./src/test/standardsMode.ts"] },
   // One React for the app and the symlinked platform UI.
   resolve: { preserveSymlinks: true, dedupe: ["react", "react-dom"] },
   // The platform UI's CommonJS dependencies, reached only through the

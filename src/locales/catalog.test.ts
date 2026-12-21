@@ -116,6 +116,10 @@ describe("language parity", () => {
     expect(installerError("APT upgrade failed (exit status: 100): dpkg detail")).toBe("APT 更新失败（exit status: 100）：dpkg detail");
     setLocale("ru");
     expect(installerError(new Error("network detail"))).toBe("Технические сведения: network detail");
+    expect(installerError("Cargo install root is missing")).toBe("Каталог установки Cargo не найден.");
+    expect(installerError("Cargo did not install /home/user/bin/yog")).toBe("Cargo не установил исполняемый файл /home/user/bin/yog.");
+    expect(installerError("/home/user/bin/yog did not report the expected yog 0.58.1")).toBe("Файл /home/user/bin/yog не сообщил ожидаемую версию yog 0.58.1.");
+
     setLocale("en");
     expect(installerError("No Yog IDLE update is available.")).toBe("No Yog IDLE update is available.");
   });

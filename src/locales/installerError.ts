@@ -2,6 +2,8 @@ import { isBackendMessage, messageText, t } from "substrate-platform-ui";
 import { ru } from "./ru";
 
 const FORMATTED_ERRORS = [
+  [/^Cargo did not install ([\s\S]+)$/, "Cargo did not install {path}", ["path"]],
+  [/^([\s\S]+) did not report the expected (yog [^\r\n]+)$/, "{path} did not report the expected {version}", ["path", "version"]],
   [/^APT upgrade failed \(([^)]+)\):\s*([\s\S]*)$/, "APT upgrade failed ({status}): {details}", ["status", "details"]],
   [/^The channel's catalog couldn't be refreshed:\s*([\s\S]*)$/, "Could not refresh the installer catalog: {details}", ["details"]],
   [/^Yog Installer couldn't install itself:\s*([\s\S]*)$/, "Could not install Yog Installer itself: {details}", ["details"]],
