@@ -123,7 +123,13 @@ fn run(
                 let release = release.ok_or_else(|| format!("{id}: no release {version}"))?;
                 let path = match streamed {
                     Some(path) => path,
-                    None => install::install(&the, release, download.as_deref(), ctx)?,
+                    None => install::install(
+                        &the,
+                        release,
+                        download.as_deref(),
+                        catalog.rust_toolchain(),
+                        ctx,
+                    )?,
                 };
                 if let Change::Update { from, .. } = change {
                     replace_old(&the, &mut components, (from, version), &path, ctx)?;
@@ -144,7 +150,13 @@ fn run(
                     .iter()
                     .find(|c| c.id == id && &c.version == version)
                     .map(|c| c.path.clone());
-                install::remove(&the, version, &path.unwrap_or_default(), ctx)?;
+                install::remove(
+                    &the,
+                    version,
+                    &path.unwrap_or_default(),
+                    catalog.rust_toolchain(),
+                    ctx,
+                )?;
                 components.remove(id, version);
                 ctx.sink.event(Event::Removed {
                     component: id.to_string(),

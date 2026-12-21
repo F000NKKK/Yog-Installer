@@ -174,8 +174,22 @@ impl Catalog {
         self.components.iter().find(|c| c.id == id)
     }
 
+    /// One required Rust channel for the catalog's cargo tools and targets.
+    pub fn rust_toolchain(&self) -> Option<&str> {
+        match &self.component("rust.toolchain")?.source {
+            Source::Rustup { toolchain } => Some(toolchain),
+            _ => None,
+        }
+    }
+
     /// Ids are unique and every reference names something there.
     fn check(&self) -> Result<(), String> {
+        if let Some(component) = self.component("rust.targets")
+            && let Source::RustTargets { toolchain, .. } = &component.source
+            && self.rust_toolchain() != Some(toolchain.as_str())
+        {
+            return Err("catalog: Rust toolchain and targets must use the same channel".into());
+        }
         let mut ids = HashSet::new();
         let all = self
             .groups
@@ -239,5 +253,23 @@ mod tests {
             Catalog::parse(text).unwrap_err(),
             "catalog: a names component `b`, which isn't there"
         );
+    }
+}
+
+#[cfg(test)]
+mod rust_channel_tests {
+    use super::*;
+    #[test]
+    fn bundled_catalog_matches_workspace_msrv_and_uses_one_channel() {
+        let catalog = Catalog::parse(BUILT_IN).unwrap();
+        assert_eq!(
+            catalog.rust_toolchain(),
+            Some(env!("CARGO_PKG_RUST_VERSION"))
+        );
+        let bad = BUILT_IN.replace(
+            "kind = \"rust-targets\", toolchain = \"1.100.0\"",
+            "kind = \"rust-targets\", toolchain = \"1.99\"",
+        );
+        assert!(Catalog::parse(&bad).unwrap_err().contains("same channel"));
     }
 }

@@ -92,28 +92,54 @@ pub fn targets_remove(
     run::tool(&rustup(id, ctx)?, &a, ctx.cancel, &ctx.output(id))
 }
 
+fn cargo_install_args(name: &str, version: &str, toolchain: Option<&str>) -> Vec<String> {
+    let mut command = toolchain
+        .map(|channel| format!("+{channel}"))
+        .into_iter()
+        .collect::<Vec<_>>();
+    command.extend(args(&["install", "--locked", &format!("{name}@{version}")]));
+    command
+}
+
 pub fn cargo_install(
     id: &str,
     name: &str,
     version: &str,
+    toolchain: Option<&str>,
     ctx: &Context,
 ) -> Result<PathBuf, String> {
     let cargo = ctx.cargo_bin.join(platform::exe("cargo"));
     run::tool(
         &cargo,
-        &args(&["install", "--locked", &format!("{name}@{version}")]),
+        &cargo_install_args(name, version, toolchain),
         ctx.cancel,
         &ctx.output(id),
     )?;
     Ok(ctx.cargo_bin.join(platform::exe(name)))
 }
 
-pub fn cargo_uninstall(id: &str, name: &str, ctx: &Context) -> Result<(), String> {
+pub fn cargo_uninstall(
+    id: &str,
+    name: &str,
+    toolchain: Option<&str>,
+    ctx: &Context,
+) -> Result<(), String> {
     let cargo = ctx.cargo_bin.join(platform::exe("cargo"));
-    run::tool(
-        &cargo,
-        &args(&["uninstall", name]),
-        ctx.cancel,
-        &ctx.output(id),
-    )
+    let mut command = toolchain
+        .map(|channel| format!("+{channel}"))
+        .into_iter()
+        .collect::<Vec<_>>();
+    command.extend(args(&["uninstall", name]));
+    run::tool(&cargo, &command, ctx.cancel, &ctx.output(id))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn cargo_install_uses_catalog_channel_not_system_default() {
+        assert_eq!(
+            super::cargo_install_args("yog-cli", "0.58.0", Some("1.100.0")),
+            ["+1.100.0", "install", "--locked", "yog-cli@0.58.0"]
+        );
+    }
 }

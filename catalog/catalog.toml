@@ -4,7 +4,7 @@
 # says where they're published. See docs/design.md.
 
 # Bumped with every change: an Installer takes the newest of its own and the channel's.
-revision = 3
+revision = 4
 
 # ── Yog Installer itself: updated before anything else ─────────────────────
 
@@ -79,7 +79,7 @@ id = "rust.toolchain"
 name = "Rust toolchain"
 description = "rustc and cargo — the version the Yog crates are built with."
 group = "build"
-source = { kind = "rustup", toolchain = "1.99" }
+source = { kind = "rustup", toolchain = "1.100.0" }
 
 [[component]]
 id = "rust.targets"
@@ -87,7 +87,7 @@ name = "Rust targets for every platform"
 description = "Linux, Windows and macOS (x86_64 and arm64): a .yog carries a library for each."
 group = "build"
 requires = ["rust.toolchain"]
-source = { kind = "rust-targets", toolchain = "1.99", targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin"] }
+source = { kind = "rust-targets", toolchain = "1.100.0", targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin"] }
 
 [[component]]
 id = "zig"

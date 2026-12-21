@@ -163,6 +163,7 @@ pub fn install(
     item: &Item,
     release: &Release,
     download: Option<&Path>,
+    rust_toolchain: Option<&str>,
     ctx: &Context,
 ) -> Result<PathBuf, String> {
     let need = || download.ok_or_else(|| format!("{}: nothing downloaded to install", item.id()));
@@ -186,7 +187,9 @@ pub fn install(
             asset(item, release).map(|a| a.name.as_str()),
             ctx,
         ),
-        (_, Source::Crate { name }) => tools::cargo_install(item.id(), name, version, ctx),
+        (_, Source::Crate { name }) => {
+            tools::cargo_install(item.id(), name, version, rust_toolchain, ctx)
+        }
         (_, Source::Rustup { toolchain }) => tools::toolchain(item.id(), toolchain, ctx),
         (_, Source::RustTargets { toolchain, targets }) => {
             tools::targets(item.id(), toolchain, targets, ctx)
@@ -208,7 +211,7 @@ pub fn remove_replaced(
 ) -> Result<(), String> {
     match item {
         Item::Product(p) => files::remove_dir(&ctx.home.product_dir(&p.id, version)),
-        Item::Component { .. } => remove(item, version, path, ctx),
+        Item::Component { .. } => remove(item, version, path, None, ctx),
     }
 }
 
@@ -221,15 +224,21 @@ pub fn remove_other_versions(item: &Item, keep: &str, ctx: &Context) -> Result<(
 }
 
 /// Removes `item` at `version`, installed at `path`.
-pub fn remove(item: &Item, version: &str, path: &Path, ctx: &Context) -> Result<(), String> {
+pub fn remove(
+    item: &Item,
+    version: &str,
+    path: &Path,
+    rust_toolchain: Option<&str>,
+    ctx: &Context,
+) -> Result<(), String> {
     match (item, item.source()) {
         (Item::Product(p), _) => {
             files::remove_product(p, &ctx.home.product_dir(&p.id, version), path, ctx)
         }
-        (_, Source::Crate { name }) => tools::cargo_uninstall(item.id(), name, ctx),
-        (_, Source::Rustup { toolchain }) => tools::toolchain_uninstall(item.id(), toolchain, ctx),
-        (_, Source::RustTargets { toolchain, targets }) => {
-            tools::targets_remove(item.id(), toolchain, targets, ctx)
+        (_, Source::Crate { name }) => tools::cargo_uninstall(item.id(), name, rust_toolchain, ctx),
+        (_, Source::Rustup { .. }) => tools::toolchain_uninstall(item.id(), version, ctx),
+        (_, Source::RustTargets { targets, .. }) => {
+            tools::targets_remove(item.id(), version, targets, ctx)
         }
         (_, Source::Adoptium { major }) => files::remove_dir(&ctx.home.jdk_dir(*major, version)),
         _ => files::remove_dir(path),

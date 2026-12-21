@@ -93,10 +93,40 @@ pub fn installed(catalog: &Catalog, managed: &Components, system: &dyn System) -
         out.push(idle);
     }
     for c in &catalog.components {
+        if matches!(c.source, Source::Rustup { .. } | Source::RustTargets { .. }) {
+            // A receipt isn't proof the compiler or its targets still exist.
+            // If the new toolchain was installed outside the Installer, prefer
+            // that real version over an outdated receipt without taking ownership.
+            if let Some((version, path)) = on_system(&c.source, system, catalog.rust_toolchain()) {
+                let managed = out
+                    .iter()
+                    .any(|f| f.id == c.id && f.version == version && f.managed);
+                out.retain(|f| f.id != c.id);
+                out.push(Found {
+                    id: c.id.clone(),
+                    version,
+                    path,
+                    managed,
+                });
+            } else {
+                // Older managed installations remain visible for an update;
+                // stale receipts for physically removed toolchains do not.
+                out.retain(|f| {
+                    f.id != c.id
+                        || on_system(
+                            &rust_source_at(&c.source, &f.version),
+                            system,
+                            catalog.rust_toolchain(),
+                        )
+                        .is_some()
+                });
+            }
+            continue;
+        }
         if out.iter().any(|f| f.id == c.id) {
             continue;
         }
-        if let Some((version, path)) = on_system(&c.source, system) {
+        if let Some((version, path)) = on_system(&c.source, system, catalog.rust_toolchain()) {
             out.push(Found {
                 id: c.id.clone(),
                 version,
@@ -108,17 +138,36 @@ pub fn installed(catalog: &Catalog, managed: &Components, system: &dyn System) -
     out
 }
 
+fn rust_source_at(source: &Source, version: &str) -> Source {
+    match source {
+        Source::Rustup { .. } => Source::Rustup {
+            toolchain: version.to_owned(),
+        },
+        Source::RustTargets { targets, .. } => Source::RustTargets {
+            toolchain: version.to_owned(),
+            targets: targets.clone(),
+        },
+        other => other.clone(),
+    }
+}
+
 /// A component of `source` the system has, and where.
-fn on_system(source: &Source, system: &dyn System) -> Option<(String, Option<PathBuf>)> {
+fn on_system(
+    source: &Source,
+    system: &dyn System,
+    rust_toolchain: Option<&str>,
+) -> Option<(String, Option<PathBuf>)> {
     let bin = cargo_bin(system);
     match source {
         Source::Rustup { toolchain } => {
-            let list = system.run(
+            // `rustup run` without --install is read-only and checks the
+            // exact channel that cargo +toolchain will use, not the default.
+            let version = system.run(
                 &bin.join(crate::machine::platform::exe("rustup")),
-                &["toolchain", "list"],
+                &["run", toolchain, "rustc", "--version"],
             )?;
-            list.lines()
-                .any(|l| l.starts_with(&format!("{toolchain}-")))
+            version
+                .starts_with("rustc ")
                 .then(|| (toolchain.clone(), None))
         }
         Source::RustTargets { toolchain, targets } => {
@@ -132,10 +181,13 @@ fn on_system(source: &Source, system: &dyn System) -> Option<(String, Option<Pat
                 .then(|| (toolchain.clone(), None))
         }
         Source::Crate { name } => {
-            let list = system.run(
-                &bin.join(crate::machine::platform::exe("cargo")),
-                &["install", "--list"],
-            )?;
+            let channel = rust_toolchain.map(|toolchain| format!("+{toolchain}"));
+            let args = channel
+                .as_deref()
+                .into_iter()
+                .chain(["install", "--list"])
+                .collect::<Vec<_>>();
+            let list = system.run(&bin.join(crate::machine::platform::exe("cargo")), &args)?;
             crate_version(&list, name)
                 .map(|v| (v, Some(bin.join(crate::machine::platform::exe(name)))))
         }
@@ -228,11 +280,17 @@ mod tests {
     fn finds_what_was_there_before() {
         let mut sys = Fake::default();
         sys.runs.insert(
-            format!("{} toolchain list", crate::machine::platform::exe("rustup")),
-            "1.99-x86_64-unknown-linux-gnu (default)\n".into(),
+            format!(
+                "{} run 1.100.0 rustc --version",
+                crate::machine::platform::exe("rustup")
+            ),
+            "rustc 1.100.0 (build)\n".into(),
         );
         sys.runs.insert(
-            format!("{} install --list", crate::machine::platform::exe("cargo")),
+            format!(
+                "{} +1.100.0 install --list",
+                crate::machine::platform::exe("cargo")
+            ),
             "cargo-zigbuild v0.20.1:\n    cargo-zigbuild\nyog-cli v0.47.1:\n    yog\n".into(),
         );
         sys.dirs.insert(
@@ -254,13 +312,51 @@ mod tests {
                 .find(|f| f.id == id)
                 .map(|f| f.version.as_str())
         };
-        assert_eq!(version("rust.toolchain"), Some("1.99"));
+        assert_eq!(version("rust.toolchain"), Some("1.100.0"));
         assert_eq!(version("yog.cli"), Some("0.47.1"));
         assert_eq!(version("cargo-zigbuild"), Some("0.20.1"));
         assert_eq!(version("yog.jdk.21"), Some("21.0.5"));
         assert_eq!(version("yog.jdk.25"), None);
         assert!(found.iter().all(|f| !f.managed));
     }
+    #[test]
+    fn old_receipt_does_not_hide_the_new_external_toolchain() {
+        let catalog = Catalog::built_in();
+        let mut managed = Components::default();
+        managed.put(yog_home::components::Installed {
+            id: "rust.toolchain".into(),
+            version: "1.99".into(),
+            path: "/home/u/.cargo/bin".into(),
+        });
+        let mut sys = Fake::default();
+        let rustup = crate::machine::platform::exe("rustup");
+        sys.runs.insert(
+            format!("{rustup} run 1.99 rustc --version"),
+            "rustc 1.99.1 (old)".into(),
+        );
+        let installed_old = installed(&catalog, &managed, &sys);
+        assert!(
+            installed_old
+                .iter()
+                .any(|f| f.id == "rust.toolchain" && f.version == "1.99" && f.managed)
+        );
+        sys.runs.insert(
+            format!("{rustup} run 1.100.0 rustc --version"),
+            "rustc 1.100.0 (new)".into(),
+        );
+        let now = installed(&catalog, &managed, &sys);
+        let rust = now.iter().find(|f| f.id == "rust.toolchain").unwrap();
+        assert_eq!(rust.version, "1.100.0");
+        assert!(!rust.managed);
+        assert_eq!(now.iter().filter(|f| f.id == "rust.toolchain").count(), 1);
+        sys.runs.clear();
+        assert!(
+            !installed(&catalog, &managed, &sys)
+                .iter()
+                .any(|f| f.id == "rust.toolchain")
+        );
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn apt_idle_is_visible_without_an_installer_receipt() {
