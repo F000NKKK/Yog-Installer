@@ -28,6 +28,7 @@ export interface Component {
   installed: string | null;
   managed: boolean;
   latest: string | null;
+  requiredVersion: string | null;
   size: number | null;
 }
 

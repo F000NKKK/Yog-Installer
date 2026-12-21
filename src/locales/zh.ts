@@ -56,6 +56,7 @@ export const zh = {
   "Optional": "可选",
   "Nothing selected.": "未选择任何项目。",
   "Search components (Ctrl+Q)": "搜索组件（Ctrl+Q）",
+  "requires {version} or newer": "需要 {version} 或更高版本",
   "installed {version}": "已安装 {version}",
   "Yog home": "Yog 主目录",
   "SDKs, JDKs, products and tools go here. Set the YOG_HOME variable to move it.": "SDK、JDK、产品和工具都安装在这里。可设置 YOG_HOME 环境变量来更改位置。",

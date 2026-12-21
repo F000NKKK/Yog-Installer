@@ -90,6 +90,8 @@ pub struct ComponentView {
     /// Installed by the Installer (it can update and remove it).
     pub managed: bool,
     pub latest: Option<String>,
+    /// A compatibility floor the installed version does not meet, if any.
+    pub required_version: Option<String>,
     pub size: Option<u64>,
 }
 
@@ -116,6 +118,15 @@ pub fn components(
                 installed: have.map(|f| f.version.clone()),
                 managed: have.is_some_and(|f| f.managed),
                 latest: newest.map(|r| r.version.clone()),
+                required_version: c
+                    .minimum_version
+                    .as_ref()
+                    .filter(|minimum| {
+                        have.is_some_and(|f| {
+                            crate::plans::compat::compare(&f.version, minimum).is_lt()
+                        })
+                    })
+                    .cloned(),
                 size: newest
                     .and_then(|r| install::asset(&item, r))
                     .map(|a| a.size),
@@ -166,6 +177,21 @@ pub fn conflicts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incompatible_cli_is_visible_in_component_view() {
+        let catalog = Catalog::built_in();
+        let have = [Found {
+            id: "yog.cli".into(),
+            version: "0.57.1".into(),
+            path: None,
+            managed: false,
+        }];
+        let views = components(&catalog, &have, &BTreeMap::new());
+        let cli = views.iter().find(|c| c.id == "yog.cli").unwrap();
+        assert_eq!(cli.installed.as_deref(), Some("0.57.1"));
+        assert_eq!(cli.required_version.as_deref(), Some("0.58.1"));
+    }
 
     /// Asks every source of the built-in catalog (network: `cargo test -- --ignored`).
     #[test]

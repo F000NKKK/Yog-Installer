@@ -119,6 +119,11 @@
   font-size: var(--sp-font-size-sm);
 }
 
+.yi-component-meta.is-incompatible {
+  color: var(--sp-warning);
+}
+
+
 .yi-details {
   width: 300px;
   overflow: auto;

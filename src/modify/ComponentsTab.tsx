@@ -27,8 +27,9 @@ export function ComponentsTab({ components, groups, reasons, onSet }: { componen
                 <label key={c.id} className="yi-component" title={t(c.description)}>
                   <input type="checkbox" checked={on} disabled={on && !clearable(why)} onChange={(e) => onSet(c.id, e.target.checked, why)} />
                   <span className="yi-component-name">{t(c.name)}</span>
-                  <span className="yi-component-meta">
+                  <span className={`yi-component-meta${c.requiredVersion ? " is-incompatible" : ""}`}>
                     {c.installed ? t("installed {version}", { version: c.installed }) : (c.latest ?? "")}
+                    {c.requiredVersion ? ` · ${t("requires {version} or newer", { version: c.requiredVersion })}` : ""}
                     {c.size ? ` · ${formatBytes(c.size)}` : ""}
                   </span>
                 </label>

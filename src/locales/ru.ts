@@ -62,6 +62,7 @@ export const ru = {
   Optional: "Необязательно",
   "Nothing selected.": "Ничего не выбрано.",
   "Search components (Ctrl+Q)": "Поиск компонентов (CTRL+Q)",
+  "requires {version} or newer": "требуется {version} или новее",
   "installed {version}": "установлено {version}",
   "Yog home": "Домашняя папка Yog",
   "SDKs, JDKs, products and tools go here. Set the YOG_HOME variable to move it.": "Сюда устанавливаются SDK, JDK, продукты и инструменты. Чтобы перенести ее, задайте переменную YOG_HOME.",
