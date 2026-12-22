@@ -209,14 +209,14 @@ fn on_system(
                 &bin.join(crate::machine::platform::exe("rustup")),
                 &["component", "list", "--installed", "--toolchain", toolchain],
             )?;
-            list.lines()
-                .any(|line| {
-                    let name = line.trim();
-                    name == component
-                        || name
-                            .strip_prefix(component)
-                            .is_some_and(|suffix| suffix.starts_with('-'))
-                })
+            let recorded = list.lines().any(|line| {
+                let name = line.trim();
+                name == component
+                    || name
+                        .strip_prefix(component)
+                        .is_some_and(|suffix| suffix.starts_with('-'))
+            });
+            (recorded && rust_component_works(system, &bin, toolchain, component))
                 .then(|| (toolchain.clone(), None))
         }
         Source::RustTargets { toolchain, targets } => {
@@ -253,6 +253,25 @@ fn on_system(
             Some((v.trim().to_string(), None))
         }
         Source::Github { .. } | Source::Git { .. } => None,
+    }
+}
+
+/// A rustup registration can outlive a removed executable or source tree.
+fn rust_component_works(system: &dyn System, bin: &Path, toolchain: &str, component: &str) -> bool {
+    let rustup = bin.join(crate::machine::platform::exe("rustup"));
+    match component {
+        "rust-analyzer" => system
+            .run(&rustup, &["run", toolchain, "rust-analyzer", "--version"])
+            .is_some_and(|output| output.starts_with("rust-analyzer ")),
+        "rust-src" => system
+            .run(&rustup, &["run", toolchain, "rustc", "--print", "sysroot"])
+            .filter(|root| !root.trim().is_empty())
+            .is_some_and(|root| {
+                system
+                    .read(&Path::new(root.trim()).join("lib/rustlib/src/rust/library/core/src/lib.rs"))
+                    .is_some()
+            }),
+        _ => true,
     }
 }
 
@@ -443,6 +462,28 @@ mod tests {
         sys.runs.insert(
             list,
             "rust-analyzer-x86_64-unknown-linux-gnu\nrust-src\n".into(),
+        );
+        // Metadata alone is not proof: both registered components are still missing.
+        let stale = installed(&catalog, &managed, &sys);
+        assert!(
+            !stale
+                .iter()
+                .any(|f| f.id == "rust.analyzer" || f.id == "rust.src")
+        );
+        sys.runs.insert(
+            format!("{rustup} run 1.100.0 rust-analyzer --version"),
+            "rust-analyzer 1.100.0\n".into(),
+        );
+        sys.runs.insert(
+            format!("{rustup} run 1.100.0 rustc --print sysroot"),
+            "/toolchain\n".into(),
+        );
+        let analyzer_only = installed(&catalog, &managed, &sys);
+        assert!(analyzer_only.iter().any(|f| f.id == "rust.analyzer" && f.managed));
+        assert!(!analyzer_only.iter().any(|f| f.id == "rust.src"));
+        sys.files.insert(
+            PathBuf::from("/toolchain").join("lib/rustlib/src/rust/library/core/src/lib.rs"),
+            "// core source".into(),
         );
         let ready = installed(&catalog, &managed, &sys);
         assert!(ready.iter().any(|f| f.id == "rust.analyzer" && f.managed));
