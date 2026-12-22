@@ -299,6 +299,38 @@ mod tests {
     fn selected_incompatible_external_cli_is_upgraded() {
         let catalog = Catalog::built_in();
         let wanted = ["yog.cli".into(), "rust.toolchain".into()].into();
+        let component = catalog.component("yog.cli").unwrap();
+        let minimum = component.minimum_version.as_deref().unwrap();
+        let latest = [
+            ("yog.cli".into(), minimum.into()),
+            ("rust.toolchain".into(), "1.100.0".into()),
+        ]
+        .into();
+        for old in ["0.57.1", "0.58.1"] {
+            let installed = [
+                found("yog.cli", old, false),
+                found("rust.toolchain", "1.100.0", false),
+            ];
+            assert_eq!(
+                changes(&catalog, &wanted, &installed, &latest),
+                [Change::Update {
+                    id: "yog.cli".into(),
+                    from: old.into(),
+                    to: minimum.into()
+                }]
+            );
+        }
+        let installed = [
+            found("yog.cli", minimum, false),
+            found("rust.toolchain", "1.100.0", false),
+        ];
+        assert!(changes(&catalog, &wanted, &installed, &latest).is_empty());
+    }
+
+    #[test]
+    fn an_external_cli_is_not_upgraded_to_an_incompatible_registry_version() {
+        let catalog = Catalog::built_in();
+        let wanted = ["yog.cli".into(), "rust.toolchain".into()].into();
         let latest = [
             ("yog.cli".into(), "0.58.1".into()),
             ("rust.toolchain".into(), "1.100.0".into()),
@@ -306,18 +338,6 @@ mod tests {
         .into();
         let installed = [
             found("yog.cli", "0.57.1", false),
-            found("rust.toolchain", "1.100.0", false),
-        ];
-        assert_eq!(
-            changes(&catalog, &wanted, &installed, &latest),
-            [Change::Update {
-                id: "yog.cli".into(),
-                from: "0.57.1".into(),
-                to: "0.58.1".into()
-            }]
-        );
-        let installed = [
-            found("yog.cli", "0.58.1", false),
             found("rust.toolchain", "1.100.0", false),
         ];
         assert!(changes(&catalog, &wanted, &installed, &latest).is_empty());

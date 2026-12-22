@@ -190,7 +190,9 @@ mod tests {
         let views = components(&catalog, &have, &BTreeMap::new());
         let cli = views.iter().find(|c| c.id == "yog.cli").unwrap();
         assert_eq!(cli.installed.as_deref(), Some("0.57.1"));
-        assert_eq!(cli.required_version.as_deref(), Some("0.58.1"));
+        let component = catalog.component("yog.cli").unwrap();
+        let required = component.minimum_version.as_deref();
+        assert_eq!(cli.required_version.as_deref(), required);
     }
 
     /// Asks every source of the built-in catalog (network: `cargo test -- --ignored`).
