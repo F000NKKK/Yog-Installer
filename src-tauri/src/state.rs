@@ -34,10 +34,9 @@ impl AppState {
         if let Ok(home) = &home {
             yog_installer_core::http::set_cache(home.cache_dir());
         }
-        let catalog = home.as_ref().map_or_else(
-            |_| Catalog::built_in(),
-            yog_installer_core::channel::cached,
-        );
+        let catalog = home
+            .as_ref()
+            .map_or_else(|_| Catalog::built_in(), yog_installer_core::channel::cached);
         Self {
             home,
             news: Mutex::new(Vec::new()),
