@@ -1,0 +1,45 @@
+# Repair a missing catalog on an already published, immutable release.
+# Never creates a tag, release, or binary; only uploads bytes from its tag.
+name: Recover published catalog
+on:
+  push:
+    branches: [master]
+    paths: [catalog-release-repair.json]
+permissions:
+  contents: read
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Verify published release and recover exact catalog
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(jq -er '.tag | strings' catalog-release-repair.json)"
+          source="$(jq -er '.expected_sha | strings' catalog-release-repair.json)"
+          release_id="$(jq -er '.release_id | numbers' catalog-release-repair.json)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$source"
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          jq -e --arg tag "$tag" --arg source "$source" --argjson id "$release_id" \
+            '.id == $id and .tag_name == $tag and .draft == false and .target_commitish == $source' <<<"$release"
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          git show "$source:catalog/catalog.toml" > "$temp/catalog.toml"
+          test -s "$temp/catalog.toml"
+          if ! jq -e '.assets | any(.name == "catalog.toml")' <<<"$release" >/dev/null; then
+            gh release upload "$tag" "$temp/catalog.toml" --repo "$GITHUB_REPOSITORY"
+          fi
+          mkdir "$temp/verified"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern catalog.toml --dir "$temp/verified"
+          cmp "$temp/catalog.toml" "$temp/verified/catalog.toml"
+          sha256sum "$temp/verified/catalog.toml"
