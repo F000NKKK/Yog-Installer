@@ -6,6 +6,7 @@ use crate::sources::catalog::Catalog;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
+use std::path::PathBuf;
 use yog_home::Home;
 
 const FILE: &str = "component-ownership.toml";
@@ -16,12 +17,23 @@ const FILE: &str = "component-ownership.toml";
 #[serde(deny_unknown_fields)]
 pub struct Ownership {
     selections: BTreeMap<String, Selection>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    external: BTreeMap<String, Vec<ExternalBinding>>,
+}
+
+/// A detected installed instance the product uses but the Installer does not own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExternalBinding {
+    pub id: String,
+    pub version: String,
+    pub path: PathBuf,
 }
 
 /// A change to record only after the corresponding plan succeeds.
 pub struct OwnershipChange {
     pub product: String,
     pub selection: Option<Selection>,
+    pub external: Vec<ExternalBinding>,
 }
 
 impl Ownership {
@@ -121,6 +133,40 @@ impl Ownership {
         self.selections.get(product) != Some(selection)
     }
 
+    pub fn external_changed(&self, product: &str, external: &[ExternalBinding]) -> bool {
+        self.external
+            .get(product)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            != external
+    }
+
+    /// The physical locations discovered on the machine, never paths provided
+    /// by the UI. A pin without an external path is resolved from managed
+    /// receipts or, in the case of Rustup, the exact channel.
+    pub fn external_bindings(selection: &Selection, installed: &[Found]) -> Vec<ExternalBinding> {
+        let mut bindings = BTreeMap::new();
+        for found in installed.iter().filter(|f| !f.managed) {
+            if !selection
+                .versions
+                .get(&found.id)
+                .is_some_and(|versions| versions.contains(&found.version))
+            {
+                continue;
+            }
+            if let Some(path) = found.path.as_ref().filter(|p| p.is_absolute()) {
+                let key = (found.id.clone(), found.version.clone());
+                let binding = ExternalBinding {
+                    id: found.id.clone(),
+                    version: found.version.clone(),
+                    path: path.clone(),
+                };
+                bindings.entry(key).or_insert(binding);
+            }
+        }
+        bindings.into_values().collect()
+    }
+
     /// Never remove a component solely because another product is modified.
     pub fn protect(changes: &mut Vec<Change>, removable: &BTreeSet<String>) {
         changes.retain(
@@ -140,6 +186,13 @@ impl Ownership {
             None => {
                 current.selections.remove(&change.product);
             }
+        }
+        if change.selection.is_some() && !change.external.is_empty() {
+            current
+                .external
+                .insert(change.product.clone(), change.external.clone());
+        } else {
+            current.external.remove(&change.product);
         }
         std::fs::create_dir_all(home.root()).map_err(|e| e.to_string())?;
         let mut file = tempfile::NamedTempFile::new_in(home.root()).map_err(|e| e.to_string())?;
@@ -218,6 +271,7 @@ mod tests {
                 &OwnershipChange {
                     product: product.into(),
                     selection: Some(selection),
+                    external: Vec::new(),
                 },
             )
             .unwrap();
@@ -244,6 +298,7 @@ mod tests {
             &OwnershipChange {
                 product: "another.editor".into(),
                 selection: None,
+                external: Vec::new(),
             },
         )
         .unwrap();

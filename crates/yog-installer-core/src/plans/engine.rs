@@ -343,6 +343,7 @@ mod tests {
             ownership: Some(OwnershipChange {
                 product: "yog.idle".into(),
                 selection: Some(selection.clone()),
+                external: Vec::new(),
             }),
         };
         apply(&catalog, &plan, Mode::default(), false, &ctx).unwrap();
@@ -356,6 +357,7 @@ mod tests {
             ownership: Some(OwnershipChange {
                 product: "yog.idle".into(),
                 selection: None,
+                external: Vec::new(),
             }),
         };
         assert_eq!(

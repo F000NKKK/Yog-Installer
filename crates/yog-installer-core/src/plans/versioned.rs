@@ -113,10 +113,14 @@ impl Planning<'_> {
             plan.rust_toolchains
                 .insert(change.id().to_owned(), version.clone());
         }
-        if self.ownership.needs_commit(product, &normal) {
+        let external = Ownership::external_bindings(&normal, self.installed);
+        if self.ownership.needs_commit(product, &normal)
+            || self.ownership.external_changed(product, &external)
+        {
             plan.ownership = Some(OwnershipChange {
                 product: product.into(),
                 selection: Some(normal),
+                external,
             });
         }
         Ok(plan)
@@ -419,6 +423,58 @@ mod tests {
     }
 
     #[test]
+    fn selected_external_path_is_saved_without_taking_installation_ownership() {
+        let home_dir = tempfile::tempdir().unwrap();
+        let home = yog_home::Home::at(home_dir.path().to_path_buf());
+        let mut catalog = Catalog::test_catalog();
+        catalog
+            .components
+            .iter_mut()
+            .find(|c| c.id == "yog.cli")
+            .unwrap()
+            .parallel_versions = true;
+        let mut external = found("yog.cli", "0.59.0");
+        external.managed = false;
+        external.path = Some(home.root().join("external-yog"));
+        let installed = [
+            found("yog.idle", "2.8.0"),
+            external.clone(),
+            found("rust.toolchain", "1.100.0"),
+        ];
+        let selected = Selection {
+            checked: ["yog.cli".into()].into(),
+            versions: [("yog.cli".into(), ["0.59.0".into()].into())].into(),
+            ..Default::default()
+        };
+        let empty = Ownership::default();
+        let planning = Planning {
+            catalog: &catalog,
+            installed: &installed,
+            newest: &BTreeMap::new(),
+            parallel: &BTreeMap::new(),
+            ownership: &empty,
+        };
+        let plan = planning.build("yog.idle", &selected).unwrap();
+        assert!(plan.changes.is_empty());
+        let change = plan.ownership.unwrap();
+        assert_eq!(change.external.len(), 1);
+        assert_eq!(change.external[0].path, external.path.unwrap());
+        Ownership::commit(&home, &change).unwrap();
+        let actual = Ownership::read(&home).unwrap();
+        assert!(!actual.external_changed("yog.idle", &change.external));
+        assert!(actual.external_changed("yog.idle.nightly", &change.external));
+        assert!(home.components().unwrap().installed.is_empty());
+        // External versions are never removed by modifying a product.
+        let planning = Planning {
+            ownership: &actual,
+            ..planning
+        };
+        let plan = planning.build("yog.idle", &Selection::default()).unwrap();
+        assert!(plan.changes.iter().all(|change| change.id() != "yog.cli"));
+        assert!(plan.ownership.unwrap().external.is_empty());
+    }
+
+    #[test]
     fn removing_one_version_keeps_the_other_products_instance() {
         let catalog = Catalog::test_catalog();
         let dir = tempfile::tempdir().unwrap();
@@ -449,6 +505,7 @@ mod tests {
                 &OwnershipChange {
                     product: product.into(),
                     selection: Some(selection),
+                    external: Vec::new(),
                 },
             )
             .unwrap();

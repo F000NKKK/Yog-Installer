@@ -340,6 +340,7 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
         let ownership = OwnershipChange {
             product: product.clone(),
             selection: None,
+            external: Vec::new(),
         };
         run(
             app,
