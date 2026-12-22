@@ -254,6 +254,9 @@ pub struct Component {
     /// Keep independently installed versions side by side rather than replacing them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub parallel_versions: bool,
+    /// Additional exact Rustup channels supported by this toolchain family.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supported_toolchains: Vec<String>,
     pub source: Source,
 }
 
@@ -338,6 +341,133 @@ impl Catalog {
             );
         }
         channels
+    }
+
+    /// The unique Rustup family reached through this component's graph.
+    pub fn rust_family_for(&self, id: &str) -> Option<&Component> {
+        let mut roots = BTreeSet::new();
+        let mut visited = HashSet::new();
+        let mut pending = self.component(id).into_iter().collect::<Vec<_>>();
+        while let Some(component) = pending.pop() {
+            if !visited.insert(&component.id) {
+                continue;
+            }
+            if matches!(component.source, Source::Rustup { .. }) {
+                roots.insert(component.id.as_str());
+            }
+            pending.extend(
+                component
+                    .requires
+                    .iter()
+                    .filter_map(|id| self.component(id)),
+            );
+        }
+        if roots.len() != 1 {
+            return None;
+        }
+        self.component(roots.into_iter().next()?)
+    }
+
+    /// Exact declared versions for parallel Rust components. Their family
+    /// owns the list; targets and extra tools never define it independently.
+    pub fn rust_versions_for(&self, id: &str) -> Vec<String> {
+        let Some(root) = self.rust_family_for(id).filter(|c| c.parallel_versions) else {
+            return Vec::new();
+        };
+        let Source::Rustup { toolchain } = &root.source else {
+            return Vec::new();
+        };
+        let mut versions = root.supported_toolchains.clone();
+        versions.push(toolchain.clone());
+        versions.sort_by(|a, b| crate::plans::compat::compare(b, a));
+        versions.dedup();
+        versions
+    }
+
+    /// Extra Rust components follow the selected version set of their compiler.
+    pub fn rust_children_follow_family(&self, id: &str) -> Option<&Component> {
+        let component = self.component(id)?;
+        if !component.parallel_versions
+            || !matches!(
+                component.source,
+                Source::RustTargets { .. } | Source::RustComponent { .. }
+            )
+        {
+            return None;
+        }
+        self.rust_family_for(id)
+    }
+
+    fn check_parallel_rust(&self) -> Result<(), String> {
+        let mut known = BTreeMap::<String, &str>::new();
+        for c in &self.components {
+            if let Source::Rustup { toolchain } = &c.source {
+                let mut versions = c.supported_toolchains.clone();
+                versions.push(toolchain.clone());
+                if c.parallel_versions
+                    && versions
+                        .iter()
+                        .any(|v| semver::Version::parse(v).is_err() || v.contains(['-', '+']))
+                {
+                    return Err(
+                        "catalog: parallel Rust toolchains must be exact stable versions".into(),
+                    );
+                }
+                for version in versions {
+                    if let Some(other) = known.insert(version, &c.id)
+                        && other != c.id
+                        && (c.parallel_versions
+                            || self.component(other).is_some_and(|c| c.parallel_versions))
+                    {
+                        return Err("catalog: parallel Rust toolchain families overlap".into());
+                    }
+                }
+            }
+            if !c.supported_toolchains.is_empty()
+                && (!c.parallel_versions || !matches!(c.source, Source::Rustup { .. }))
+            {
+                return Err(
+                    "catalog: Rust version lists belong to parallel toolchain families".into(),
+                );
+            }
+            if matches!(
+                c.source,
+                Source::RustTargets { .. } | Source::RustComponent { .. }
+            ) {
+                let family = self.rust_family_for(&c.id);
+                if c.parallel_versions != family.is_some_and(|root| root.parallel_versions) {
+                    return Err(
+                        "catalog: Rust extras must follow their toolchain family's version policy"
+                            .into(),
+                    );
+                }
+            }
+        }
+        self.check_parallel_rust_extras()
+    }
+
+    fn check_parallel_rust_extras(&self) -> Result<(), String> {
+        let mut identities = BTreeSet::new();
+        for component in &self.components {
+            let Some(root) = self.rust_children_follow_family(&component.id) else {
+                continue;
+            };
+            let (kind, values): (&str, &[String]) = match &component.source {
+                Source::RustComponent { component, .. } => {
+                    ("component", std::slice::from_ref(component))
+                }
+                Source::RustTargets { targets, .. } => ("target", targets),
+                _ => continue,
+            };
+            for value in values {
+                if !identities.insert((root.id.as_str(), kind, value.as_str())) {
+                    return Err(
+                        "catalog: parallel Rust extras overlap within a toolchain family".into(),
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Reject cyclic dependencies before the planner can traverse them.
@@ -461,6 +591,9 @@ impl Catalog {
                     Source::Git { .. }
                         | Source::Github { .. }
                         | Source::Adoptium { .. }
+                        | Source::Rustup { .. }
+                        | Source::RustTargets { .. }
+                        | Source::RustComponent { .. }
                         | Source::Crate {
                             executable: Some(_),
                             ..
@@ -480,6 +613,7 @@ impl Catalog {
             }
         }
         self.check_cycles()?;
+        self.check_parallel_rust()?;
         for component in &self.components {
             let channel = self.rust_toolchain_for(&component.id);
             match &component.source {

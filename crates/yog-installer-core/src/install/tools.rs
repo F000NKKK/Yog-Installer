@@ -116,8 +116,14 @@ pub fn targets_remove(
     targets: &[String],
     ctx: &Context,
 ) -> Result<(), String> {
+    let additional = targets
+        .iter()
+        .filter(|target| Some(target.as_str()) != platform::rustup_host());
     let mut a = args(&["target", "remove", "--toolchain", toolchain]);
-    a.extend(targets.iter().cloned());
+    a.extend(additional.cloned());
+    if a.len() == 4 {
+        return Ok(());
+    }
     run::tool(&rustup(id, ctx)?, &a, ctx.cancel, &ctx.output(id))
 }
 

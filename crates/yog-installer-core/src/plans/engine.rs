@@ -27,6 +27,8 @@ pub enum Mode {
 pub struct Plan {
     pub changes: Vec<Change>,
     pub releases: BTreeMap<(String, String), Release>,
+    /// Selected compiler used to build a Cargo tool in this product plan.
+    pub rust_toolchains: BTreeMap<String, String>,
     pub ownership: Option<OwnershipChange>,
 }
 
@@ -143,7 +145,10 @@ fn run(
                         &the,
                         release,
                         download.as_deref(),
-                        catalog.rust_toolchain_for(id),
+                        plan.rust_toolchains
+                            .get(id)
+                            .map(String::as_str)
+                            .or_else(|| catalog.rust_toolchain_for(id)),
                         ctx,
                     )?,
                 };
@@ -334,6 +339,7 @@ mod tests {
         let plan = Plan {
             changes: vec![],
             releases: BTreeMap::new(),
+            rust_toolchains: BTreeMap::new(),
             ownership: Some(OwnershipChange {
                 product: "yog.idle".into(),
                 selection: Some(selection.clone()),
@@ -346,6 +352,7 @@ mod tests {
         let remove = Plan {
             changes: vec![],
             releases: BTreeMap::new(),
+            rust_toolchains: BTreeMap::new(),
             ownership: Some(OwnershipChange {
                 product: "yog.idle".into(),
                 selection: None,

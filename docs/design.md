@@ -104,7 +104,13 @@ Parallel JDK archives use component/version directories; removal checks the
 recorded location against the isolated or legacy JDK root. Detection retains
 each valid managed JDK and reports independent system JDKs. The shipped JDK
 entries remain single-version until runtime profile selection is integrated.
-Runtime tool selection and Rustup version providers still need work.
+A parallel Rustup family may declare additional exact stable versions via
+`supported_toolchains`. Extra Rust targets and components inherit the selected
+compiler version set from that family; overlapping physical toolchain and
+extra identities are rejected. The planner runs removals in reverse dependency
+order, and Cargo installs use the highest selected compiler in their family.
+The shipped Rust entries remain single-version until profile consumers are
+integrated and native toolchain operations are verified.
 Cargo parallel policy is not enabled for shipped tool entries until product
 launch and build selection use these private roots. Development-component version
 selection, instance storage and launchers, migration, shared-component

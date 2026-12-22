@@ -98,6 +98,35 @@ pub fn installed(catalog: &Catalog, managed: &Components, system: &dyn System) -
             c.source,
             Source::Rustup { .. } | Source::RustTargets { .. } | Source::RustComponent { .. }
         ) {
+            if c.parallel_versions {
+                let versions: std::collections::BTreeSet<_> = catalog
+                    .rust_versions_for(&c.id)
+                    .into_iter()
+                    .chain(
+                        out.iter()
+                            .filter(|f| f.id == c.id)
+                            .map(|f| f.version.clone()),
+                    )
+                    .collect();
+                let previous: Vec<_> = out.iter().filter(|f| f.id == c.id).cloned().collect();
+                out.retain(|f| f.id != c.id);
+                for version in versions {
+                    if semver::Version::parse(&version).is_err() || version.contains(['-', '+']) {
+                        continue;
+                    }
+                    let source = rust_source_at(&c.source, &version);
+                    if let Some((version, path)) = on_system(&source, system, Some(&version)) {
+                        let managed = previous.iter().any(|f| f.version == version && f.managed);
+                        out.push(Found {
+                            id: c.id.clone(),
+                            version,
+                            path,
+                            managed,
+                        });
+                    }
+                }
+                continue;
+            }
             // A receipt isn't proof the compiler or its targets still exist.
             // If the new toolchain was installed outside the Installer, prefer
             // that real version over an outdated receipt without taking ownership.
@@ -238,8 +267,8 @@ fn on_system(
                 &bin.join(crate::machine::platform::exe("rustup")),
                 &["run", toolchain, "rustc", "--version"],
             )?;
-            version
-                .starts_with("rustc ")
+            let actual = version.strip_prefix("rustc ")?.split_whitespace().next()?;
+            (semver::Version::parse(toolchain).is_err() || actual == toolchain)
                 .then(|| (toolchain.clone(), None))
         }
         Source::RustComponent {
@@ -532,6 +561,66 @@ mod tests {
         fn home(&self) -> Option<PathBuf> {
             Some(PathBuf::from("/home/u"))
         }
+    }
+
+    #[test]
+    fn parallel_rust_detection_preserves_distinct_compiler_and_extra_versions() {
+        let mut catalog = Catalog::test_catalog();
+        for component in &mut catalog.components {
+            if matches!(
+                component.source,
+                Source::Rustup { .. } | Source::RustComponent { .. } | Source::RustTargets { .. }
+            ) {
+                component.parallel_versions = true;
+            }
+            if matches!(component.source, Source::Rustup { .. }) {
+                component.supported_toolchains = vec!["1.99.0".into(), "1.98.0".into()];
+            }
+        }
+        catalog.check().unwrap();
+        let rustup = crate::machine::platform::exe("rustup");
+        let mut sys = Fake::default();
+        for version in ["1.99.0", "1.100.0"] {
+            sys.runs.insert(
+                format!("{rustup} run {version} rustc --version"),
+                format!("rustc {version}"),
+            );
+        }
+        sys.runs.insert(
+            format!("{rustup} run 1.98.0 rustc --version"),
+            "rustc 1.99.0".into(),
+        );
+        sys.runs.insert(
+            format!("{rustup} component list --installed --toolchain 1.99.0"),
+            "rust-src".into(),
+        );
+        sys.runs.insert(
+            format!("{rustup} run 1.99.0 rustc --print sysroot"),
+            "/rust/1.99.0".into(),
+        );
+        sys.files.insert(
+            PathBuf::from("/rust/1.99.0/lib/rustlib/src/rust/library/core/src/lib.rs"),
+            "core".into(),
+        );
+        let mut receipts = Components::default();
+        receipts.put(yog_home::components::Installed {
+            id: "rust.toolchain".into(),
+            version: "1.99.0".into(),
+            path: PathBuf::from("/managed"),
+        });
+        let found = installed(&catalog, &receipts, &sys);
+        let compilers: std::collections::BTreeSet<_> = found
+            .iter()
+            .filter(|f| f.id == "rust.toolchain")
+            .map(|f| (f.version.as_str(), f.managed))
+            .collect();
+        assert_eq!(compilers, [("1.99.0", true), ("1.100.0", false)].into());
+        let sources: Vec<_> = found
+            .iter()
+            .filter(|f| f.id == "rust.src")
+            .map(|f| f.version.as_str())
+            .collect();
+        assert_eq!(sources, ["1.99.0"]);
     }
 
     #[test]

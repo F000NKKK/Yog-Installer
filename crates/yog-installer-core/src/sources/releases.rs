@@ -37,7 +37,7 @@ pub struct Release {
 }
 
 impl Release {
-    fn bare(version: &str) -> Self {
+    pub(crate) fn bare(version: &str) -> Self {
         Self {
             version: version.to_string(),
             assets: Vec::new(),

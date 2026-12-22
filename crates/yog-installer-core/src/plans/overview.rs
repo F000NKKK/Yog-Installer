@@ -131,7 +131,9 @@ pub fn components(
                 name: c.name.clone(),
                 description: c.description.clone(),
                 group: c.group.clone(),
-                versions: if c.parallel_versions {
+                versions: if c.parallel_versions
+                    && catalog.rust_children_follow_family(&c.id).is_none()
+                {
                     version_views(&c.id, installed, parallel)
                 } else {
                     Vec::new()

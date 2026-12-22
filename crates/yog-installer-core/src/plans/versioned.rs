@@ -52,9 +52,18 @@ impl Planning<'_> {
         let mut plan = Plan {
             changes: Vec::new(),
             releases: BTreeMap::new(),
+            rust_toolchains: BTreeMap::new(),
             ownership: None,
         };
         for id in selection::in_order(self.catalog, &wanted) {
+            if let Some(root) = self.catalog.rust_children_follow_family(&id) {
+                let versions = normal
+                    .versions
+                    .get(&root.id)
+                    .cloned()
+                    .ok_or("Select a Rust toolchain version first.")?;
+                normal.versions.insert(id.clone(), versions);
+            }
             if self.parallel_component(&id) {
                 self.add_instances(&id, &mut normal, &mut plan)?;
             } else if let Some(change) = ordinary
@@ -73,6 +82,37 @@ impl Planning<'_> {
                 .filter(|c| matches!(c, Change::Remove { .. })),
         );
         self.add_removals(product, &normal, &mut plan);
+        self.order_removals(&mut plan);
+        for change in &plan.changes {
+            if matches!(change, Change::Remove { .. }) {
+                continue;
+            }
+            let Some(root) = self
+                .catalog
+                .rust_family_for(change.id())
+                .filter(|c| c.parallel_versions)
+            else {
+                continue;
+            };
+            if !self
+                .catalog
+                .component(change.id())
+                .is_some_and(|c| matches!(c.source, crate::sources::catalog::Source::Crate { .. }))
+            {
+                continue;
+            }
+            let version = normal
+                .versions
+                .get(&root.id)
+                .and_then(|versions| {
+                    versions
+                        .iter()
+                        .max_by(|a, b| crate::plans::compat::compare(a, b))
+                })
+                .ok_or("Select a Rust toolchain version first.")?;
+            plan.rust_toolchains
+                .insert(change.id().to_owned(), version.clone());
+        }
         if self.ownership.needs_commit(product, &normal) {
             plan.ownership = Some(OwnershipChange {
                 product: product.into(),
@@ -80,6 +120,32 @@ impl Planning<'_> {
             });
         }
         Ok(plan)
+    }
+
+    fn order_removals(&self, plan: &mut Plan) {
+        let ids = plan
+            .changes
+            .iter()
+            .filter_map(|change| match change {
+                Change::Remove { id, .. } => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut order = selection::in_order(self.catalog, &ids);
+        order.reverse();
+        // Installs stay in dependency order; removes run in reverse order.
+        let first = plan
+            .changes
+            .iter()
+            .position(|c| matches!(c, Change::Remove { .. }));
+        if let Some(first) = first {
+            plan.changes[first..].sort_by_key(|c| {
+                order
+                    .iter()
+                    .position(|id| id == c.id())
+                    .unwrap_or(usize::MAX)
+            });
+        }
     }
 
     fn add_instances(
@@ -244,6 +310,112 @@ mod tests {
                 .insert(sdk.clone(), [version.into()].into());
             assert!(planning.build("yog.idle", &selected).is_err());
         }
+    }
+
+    #[test]
+    fn rust_family_versions_drive_extras_and_cargo_build_channel() {
+        use crate::sources::catalog::Source;
+        let mut catalog = Catalog::test_catalog();
+        for component in &mut catalog.components {
+            if matches!(
+                component.source,
+                Source::Rustup { .. } | Source::RustComponent { .. } | Source::RustTargets { .. }
+            ) {
+                component.parallel_versions = true;
+            }
+            if matches!(component.source, Source::Rustup { .. }) {
+                component.supported_toolchains = vec!["1.99.0".into()];
+            }
+        }
+        catalog.check().unwrap();
+        let root = "rust.toolchain".to_owned();
+        let extras = ["rust.targets", "rust.analyzer"];
+        let installed = [found("yog.idle", "2.8.0")];
+        let newest = [("yog.cli".into(), release("0.59.0"))].into();
+        let parallel: BTreeMap<_, _> = [root.as_str(), extras[0], extras[1]]
+            .into_iter()
+            .map(|id| {
+                (
+                    id.to_owned(),
+                    catalog
+                        .rust_versions_for(id)
+                        .iter()
+                        .map(|version| release(version))
+                        .collect(),
+                )
+            })
+            .collect();
+        let selected = Selection {
+            checked: [
+                "rust.targets".into(),
+                "rust.analyzer".into(),
+                "yog.cli".into(),
+            ]
+            .into(),
+            versions: [(root.clone(), ["1.99.0".into()].into())].into(),
+            ..Default::default()
+        };
+        let planning = Planning {
+            catalog: &catalog,
+            installed: &installed,
+            newest: &newest,
+            parallel: &parallel,
+            ownership: &Ownership::default(),
+        };
+        let plan = planning.build("yog.idle", &selected).unwrap();
+        assert_eq!(plan.changes[0].key(), (root.clone(), "1.99.0".into()));
+        let normal = plan.ownership.unwrap().selection.unwrap();
+        assert_eq!(normal.versions[extras[0]], normal.versions[&root]);
+        assert_eq!(normal.versions[extras[1]], normal.versions[&root]);
+        assert_eq!(plan.rust_toolchains["yog.cli"], "1.99.0");
+        for change in plan.changes.iter().filter(|c| c.id().starts_with("rust.")) {
+            assert_eq!(change.version(), "1.99.0");
+        }
+        let mut broken = catalog.clone();
+        broken
+            .components
+            .iter_mut()
+            .find(|c| c.id == extras[0])
+            .unwrap()
+            .parallel_versions = false;
+        assert!(broken.check().is_err());
+        let mut unsafe_channel = catalog;
+        unsafe_channel
+            .components
+            .iter_mut()
+            .find(|c| c.id == root)
+            .unwrap()
+            .supported_toolchains
+            .push("--help".into());
+        assert!(unsafe_channel.check().is_err());
+    }
+
+    #[test]
+    fn removing_rust_family_versions_removes_extras_before_compilers() {
+        let mut catalog = Catalog::test_catalog();
+        for component in &mut catalog.components {
+            if component.id.starts_with("rust.") {
+                component.parallel_versions = true;
+            }
+        }
+        let installed = [
+            found("yog.idle", "2.8.0"),
+            found("rust.toolchain", "1.100.0"),
+            found("rust.targets", "1.100.0"),
+        ];
+        let ownership = Ownership::default();
+        let planning = Planning {
+            catalog: &catalog,
+            installed: &installed,
+            newest: &BTreeMap::new(),
+            parallel: &BTreeMap::new(),
+            ownership: &ownership,
+        };
+        let plan = planning.build("yog.idle", &Selection::default()).unwrap();
+        assert_eq!(
+            plan.changes.iter().map(Change::id).collect::<Vec<_>>(),
+            ["rust.targets", "rust.toolchain"]
+        );
     }
 
     #[test]

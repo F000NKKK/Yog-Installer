@@ -312,6 +312,7 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
             Plan {
                 changes,
                 releases: [((product, release.version.clone()), release)].into(),
+                rust_toolchains: Default::default(),
                 ownership: None,
             },
             Mode::default(),
@@ -347,6 +348,7 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
             Plan {
                 changes,
                 releases: Default::default(),
+                rust_toolchains: Default::default(),
                 ownership: Some(ownership),
             },
             Mode::default(),

@@ -42,16 +42,29 @@ pub struct Latest {
 
 /// Asks every source of `catalog`.
 pub fn fetch(catalog: &Catalog) -> Latest {
-    let products = catalog
-        .products
-        .iter()
-        .map(|p| (p.id.clone(), p.name.clone(), p.source.clone(), false));
+    let products = catalog.products.iter().map(|p| {
+        (
+            p.id.clone(),
+            p.name.clone(),
+            p.source.clone(),
+            false,
+            Vec::new(),
+        )
+    });
     let components = catalog.components.iter().map(|c| {
         (
             c.id.clone(),
             c.name.clone(),
             c.source.clone(),
             c.parallel_versions,
+            if matches!(
+                c.source,
+                Source::Rustup { .. } | Source::RustTargets { .. } | Source::RustComponent { .. }
+            ) {
+                catalog.rust_versions_for(&c.id)
+            } else {
+                Vec::new()
+            },
         )
     });
     let installer = catalog.installer.iter().map(|i| {
@@ -60,14 +73,20 @@ pub fn fetch(catalog: &Catalog) -> Latest {
             i.name.clone(),
             i.source.clone(),
             false,
+            Vec::new(),
         )
     });
     let jobs: Vec<_> = products
         .chain(components)
         .chain(installer)
-        .map(|(id, name, source, parallel)| {
+        .map(|(id, name, source, parallel, versions)| {
             std::thread::spawn(move || {
-                let list = if parallel {
+                let list = if !versions.is_empty() {
+                    Ok(versions
+                        .iter()
+                        .map(|version| Release::bare(version))
+                        .collect())
+                } else if parallel {
                     crate::sources::releases::parallel(&source)
                 } else {
                     crate::sources::releases::of(&source)

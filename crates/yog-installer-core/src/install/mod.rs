@@ -231,17 +231,12 @@ pub fn install(
             ctx,
         ),
         (_, Source::Crate { .. }) => tools::cargo_install(item, version, rust_toolchain, ctx),
-        (_, Source::Rustup { toolchain }) => tools::toolchain(item.id(), toolchain, ctx),
-        (
-            _,
-            Source::RustComponent {
-                toolchain,
-                component,
-                ..
-            },
-        ) => tools::component(item.id(), toolchain, component, ctx),
-        (_, Source::RustTargets { toolchain, targets }) => {
-            tools::targets(item.id(), toolchain, targets, ctx)
+        (_, Source::Rustup { .. }) => tools::toolchain(item.id(), version, ctx),
+        (_, Source::RustComponent { component, .. }) => {
+            tools::component(item.id(), version, component, ctx)
+        }
+        (_, Source::RustTargets { targets, .. }) => {
+            tools::targets(item.id(), version, targets, ctx)
         }
         _ => Err(format!(
             "{}: its download isn't an archive Yog Installer unpacks",
@@ -427,6 +422,131 @@ mod version_tests {
                 .unwrap();
         }
         tar.into_inner().unwrap().finish().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rustup_receives_concrete_selected_release_not_catalog_default() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path().join("home"));
+        let cancel = Cancel::default();
+        let sink = |_: Event| {};
+        let ctx = Context {
+            home: &home,
+            cancel: &cancel,
+            sink: &sink,
+            cargo_bin: dir.path().to_path_buf(),
+        };
+        let rustup = dir.path().join("rustup");
+        std::fs::write(
+            &rustup,
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/calls\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&rustup, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let sources = [
+            Source::Rustup {
+                toolchain: "1.100.0".into(),
+            },
+            Source::RustTargets {
+                toolchain: "1.100.0".into(),
+                targets: vec!["aarch64-unknown-linux-gnu".into()],
+            },
+            Source::RustComponent {
+                toolchain: "1.100.0".into(),
+                component: "rust-src".into(),
+                probe: None,
+            },
+        ];
+        let release = Release::bare("1.99.0");
+        for source in &sources {
+            let item = Item::Component {
+                id: "fixture",
+                source,
+                parallel_versions: true,
+            };
+            install(&item, &release, None, None, &ctx).unwrap();
+        }
+        let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
+        assert_eq!(
+            calls.lines().collect::<Vec<_>>(),
+            [
+                "toolchain install 1.99.0 --profile minimal",
+                "target add --toolchain 1.99.0 aarch64-unknown-linux-gnu",
+                "component add --toolchain 1.99.0 rust-src",
+            ]
+        );
+    }
+
+    #[test]
+    #[ignore = "requires an explicitly isolated rustup test home and network"]
+    fn real_rustup_compilers_coexist_and_remove_independently() {
+        let root = PathBuf::from(
+            std::env::var_os("YOG_RUSTUP_TEST_ROOT").expect("isolated rustup test root"),
+        );
+        assert!(root.starts_with(std::env::temp_dir()));
+        assert_eq!(
+            std::env::var_os("RUSTUP_HOME"),
+            Some(root.join("rustup").into_os_string())
+        );
+        assert_eq!(
+            std::env::var_os("CARGO_HOME"),
+            Some(root.join("cargo").into_os_string())
+        );
+        let home = Home::at(root.join("installer"));
+        let cancel = Cancel::default();
+        let sink = |_: Event| {};
+        let bin = root.join("cargo/bin");
+        let ctx = Context {
+            home: &home,
+            cancel: &cancel,
+            sink: &sink,
+            cargo_bin: bin.clone(),
+        };
+        let source = Source::Rustup {
+            toolchain: "1.100.0".into(),
+        };
+        let item = Item::Component {
+            id: "compiler",
+            source: &source,
+            parallel_versions: true,
+        };
+        let rustup = bin.join(crate::machine::platform::exe("rustup"));
+        let compiler = |version| {
+            std::process::Command::new(&rustup)
+                .args(["run", version, "rustc", "--version"])
+                .output()
+                .unwrap()
+        };
+        for version in ["1.99.0", "1.100.0"] {
+            install(&item, &Release::bare(version), None, None, &ctx).unwrap();
+            assert!(compiler(version).status.success());
+        }
+        let extra = Source::RustComponent {
+            toolchain: "1.100.0".into(),
+            component: "rust-src".into(),
+            probe: None,
+        };
+        let extra_item = Item::Component {
+            id: "sources",
+            source: &extra,
+            parallel_versions: true,
+        };
+        install(&extra_item, &Release::bare("1.99.0"), None, None, &ctx).unwrap();
+        let list = std::process::Command::new(&rustup)
+            .args(["component", "list", "--installed", "--toolchain", "1.99.0"])
+            .output()
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&list.stdout)
+                .lines()
+                .any(|line| line == "rust-src")
+        );
+        remove(&extra_item, "1.99.0", &bin, None, &ctx).unwrap();
+        remove(&item, "1.99.0", &bin, None, &ctx).unwrap();
+        assert!(!compiler("1.99.0").status.success());
+        assert!(compiler("1.100.0").status.success());
     }
 
     #[test]
