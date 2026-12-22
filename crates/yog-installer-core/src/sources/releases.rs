@@ -73,7 +73,14 @@ pub fn carries(source: &Source, release: &Release) -> bool {
 /// `source`'s versions, newest first.
 pub fn of(source: &Source) -> Result<Vec<Release>, String> {
     match source {
-        Source::Github { repo, .. } => github(repo, false),
+        Source::Github { repo, channel, .. } => Ok(github(repo, false)?
+            .into_iter()
+            .filter(|release| {
+                channel
+                    .as_ref()
+                    .is_none_or(|policy| policy.accepts(&release.version, release.prerelease))
+            })
+            .collect()),
         Source::Git { repo } => github(repo, true),
         Source::Crate { name, .. } => crates_io(name),
         Source::Rustup { toolchain }
@@ -264,6 +271,25 @@ fn zig() -> Result<Vec<Release>, String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn delivery_channels_do_not_mix_stable_beta_and_nightly() {
+        use crate::sources::catalog::ReleaseChannel;
+        let stable = ReleaseChannel::Stable;
+        let nightly = ReleaseChannel::PrereleasePrefix {
+            prefix: "nightly-".into(),
+        };
+        for (version, preview, stable_expected, nightly_expected) in [
+            ("2.8.0", false, true, false),
+            ("2.9.0-beta.1", true, false, false),
+            ("2.9.0-beta.1", false, false, false),
+            ("nightly-20261223", true, false, true),
+            ("nightly-20261223", false, false, false),
+        ] {
+            assert_eq!(stable.accepts(version, preview), stable_expected);
+            assert_eq!(nightly.accepts(version, preview), nightly_expected);
+        }
+    }
+
+    #[test]
     fn a_draft_without_a_source_archive_reads() {
         let draft = r#"[{"tag_name": "v2.2.0", "name": null, "published_at": null, "html_url": "u",
             "tarball_url": null, "draft": true, "prerelease": false, "assets": []}]"#;
@@ -281,6 +307,7 @@ mod tests {
             repo: "o/r".into(),
             assets,
             system: None,
+            channel: None,
         };
         let mut r = super::Release::bare("1.0.0");
         assert!(!super::carries(&source, &r));

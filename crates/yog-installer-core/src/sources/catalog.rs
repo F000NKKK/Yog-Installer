@@ -15,6 +15,9 @@ pub enum Source {
     Github {
         repo: String,
         assets: BTreeMap<String, String>,
+        /// A product's delivery channel; unfiltered components may use previews.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        channel: Option<ReleaseChannel>,
         /// A package running on the system's own libraries, taken instead
         /// where the system has them (see [`SystemPackage`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -48,6 +51,27 @@ pub enum Source {
     Adoptium { major: u32 },
     /// The newest stable zig, from ziglang.org.
     Zig,
+}
+
+/// A repository-declared distribution channel, independent of product identity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum ReleaseChannel {
+    Stable,
+    PrereleasePrefix { prefix: String },
+}
+
+impl ReleaseChannel {
+    pub fn accepts(&self, version: &str, prerelease: bool) -> bool {
+        match self {
+            Self::Stable => {
+                !prerelease && semver::Version::parse(version).is_ok_and(|v| v.pre.is_empty())
+            }
+            Self::PrereleasePrefix { prefix } => {
+                prerelease && !prefix.is_empty() && version.starts_with(prefix)
+            }
+        }
+    }
 }
 
 /// Read-only rustup verification, defined by the component's catalog entry.

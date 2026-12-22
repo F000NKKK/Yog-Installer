@@ -4,7 +4,7 @@
 # says where they're published. See docs/design.md.
 
 # Bumped with every change: an Installer takes the newest of its own and the channel's.
-revision = 8
+revision = 9
 
 # ── Yog Installer itself: updated before anything else ─────────────────────
 
@@ -14,6 +14,7 @@ program = "yog-installer"
 [installer.source]
 kind = "github"
 repo = "F000NKKK/Yog-Installer"
+channel = { kind = "stable" }
 assets = { "linux-x86_64" = "_amd64.AppImage", "windows-x86_64" = "_x64-setup.exe", "macos-x86_64" = "_universal.app.tar.gz", "macos-aarch64" = "_universal.app.tar.gz" }
 
 # ── Groups of individual components ────────────────────────────────────────
@@ -43,6 +44,7 @@ icon = "https://raw.githubusercontent.com/F000NKKK/Yog-IDLE/master/src-tauri/ico
 [product.source]
 kind = "github"
 repo = "F000NKKK/Yog-IDLE"
+channel = { kind = "stable" }
 # The package each platform runs from: an asset whose name ends so.
 assets = { "linux-x86_64" = "_amd64.AppImage", "windows-x86_64" = "_x64-setup.exe", "macos-x86_64" = "_universal.app.tar.gz", "macos-aarch64" = "_universal.app.tar.gz" }
 # Where the system has WebKitGTK 4.1, its .deb's program runs on the system's

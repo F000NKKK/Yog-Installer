@@ -56,13 +56,16 @@ supply arbitrary command arguments or escape that sysroot through a path.
 
 The release target is a repository-owned catalog contract. The installer will
 discover products and release descriptors, resolve dependencies from the
-selected release, and retain independent installation instances identified by
-product, major version and distribution channel. Stable and Nightly have
-separate identities and update policies. A product's manifest, not Installer
+selected release, and retain separate installations for active delivery
+channels and independently versioned development components. Product cards
+follow the newest eligible release in their declared channel; they do not
+offer arbitrary older editor builds. Stable and Nightly have separate
+identities and update policies; older development SDK and toolchain versions
+are independently selectable. A product's manifest, not Installer
 code, specifies its components and package identities.
 
 The executable identity and per-component Rust dependency resolution above
-are the first part of this transition. Catalog distribution, version selection,
+are the first part of this transition. Catalog distribution, development-component version selection,
 instance storage/launchers, migration and shared-component ownership,
 and release-channel publication still need implementation and end-to-end
 verification before 2.0.0.
