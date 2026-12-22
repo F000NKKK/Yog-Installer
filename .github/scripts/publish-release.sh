@@ -4,7 +4,19 @@ set -euo pipefail
 [[ "v$(jq -er .version src-tauri/tauri.conf.json)" == "$RELEASE_TAG" ]]
 release=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID")
 # Match the packages the Installer catalog actually consumes on each platform.
-jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and any(.assets[]; .name | endswith("_amd64.AppImage")) and any(.assets[]; .name | endswith("_x64-setup.exe")) and any(.assets[]; .name | endswith("_universal.app.tar.gz")) and any(.assets[]; .name | endswith("catalog.toml"))' <<< "$release" >/dev/null
+validate_assets() {
+  jq -e --arg tag "$RELEASE_TAG" --argjson id "$RELEASE_ID" '
+    . as $release
+    | .id == $id and .tag_name == $tag
+    and all(["_amd64.AppImage", "_x64-setup.exe", "_universal.app.tar.gz", "catalog.toml"][];
+      . as $suffix | any($release.assets[];
+        (.name | endswith($suffix)) and .state == "uploaded"
+        and (.size | type == "number" and . > 0)))' >/dev/null
+}
+validate_assets <<< "$release"
+if jq -e '.draft == true' <<< "$release" >/dev/null; then
+  jq -e --arg sha "$SOURCE_SHA" '.target_commitish == $sha' <<< "$release" >/dev/null
+fi
 remote=$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}")
 if [[ -n "$remote" ]]; then
   [[ "$(awk '{print $1}' <<< "$remote" | tail -1)" == "$SOURCE_SHA" ]]
@@ -19,4 +31,6 @@ if jq -e '.draft == true' <<< "$release" >/dev/null; then
 fi
 actual=$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}" | awk '{print $1}' | tail -1)
 [[ "$actual" == "$SOURCE_SHA" ]]
-gh release view "$RELEASE_TAG" --json isDraft,tagName,assets | jq -e --arg tag "$RELEASE_TAG" '.isDraft == false and .tagName == $tag and (.assets | length > 0)'
+published=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID")
+jq -e '.draft == false' <<< "$published" >/dev/null
+validate_assets <<< "$published"

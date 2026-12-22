@@ -35,13 +35,34 @@ if [[ -n "$remote" ]]; then
   [[ "$actual" == "$source_sha" ]]
 fi
 # Retrying can reuse the same draft. No public release is created until all bundles succeed.
-release=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" | jq -s -c --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] | first // empty')
+lookup_release() {
+  gh api --paginate "repos/$GITHUB_REPOSITORY/releases" | jq -s -c --arg tag "$tag" '
+    if length == 0 or any(.[]; type != "array") then error("invalid release listing") else . end
+    | [.[][] | select(.tag_name == $tag)]
+    | if length > 1 then error("duplicate releases for tag") else first // empty end'
+}
+release=$(lookup_release)
 if [[ -z "$release" ]]; then
   gh release create "$tag" --draft --target "$source_sha" --title "$product $tag" --notes-file "$notes"
-  release=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" | jq -s -c --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] | first')
+  # A successful creation may not be visible in the list immediately.
+  # Poll read-only, never repeat the write.
+  for attempt in {1..12}; do
+    if release=$(lookup_release) && [[ -n "$release" ]]; then
+      break
+    fi
+    release=''
+    if [[ "$attempt" != 12 ]]; then sleep 5; fi
+  done
+  if [[ -z "$release" ]]; then
+    echo "Draft not visible after bounded polling; rerun to recover without moving a tag." >&2
+    exit 1
+  fi
 fi
-release_id=$(jq -er .id <<< "$release")
-if [[ -z "$remote" ]]; then
+release_id=$(jq -er --arg tag "$tag" '
+  select(.tag_name == $tag) | .id | select(type == "number" and . > 0 and . == floor)' <<< "$release")
+if [[ -z "$remote" ]] || jq -e '.draft == true' <<< "$release" >/dev/null; then
   jq -e --arg sha "$source_sha" '.draft == true and .target_commitish == $sha' <<< "$release" >/dev/null
+else
+  jq -e '.draft == false' <<< "$release" >/dev/null
 fi
 printf 'tag=%s\nsource_sha=%s\nrelease_id=%s\n' "$tag" "$source_sha" "$release_id" >> "$GITHUB_OUTPUT"

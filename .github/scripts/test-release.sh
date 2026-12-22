@@ -13,23 +13,31 @@ case "$*" in
     printf '{"workflow_runs":[{"head_sha":"%s","conclusion":"%s","event":"push"}]}\n' "$MOCK_SHA" "${MOCK_CI:-success}";;
   'api --paginate '*'/releases')
     if [[ -e "$MOCK_STATE" ]]; then
+      reads=$(cat "$MOCK_STATE.reads" 2>/dev/null || echo 0)
+      reads=$((reads + 1))
+      printf '%s\n' "$reads" > "$MOCK_STATE.reads"
+      if [[ "$reads" -le "${MOCK_DELAY:-0}" ]]; then printf '[]\n'; exit 0; fi
       printf '[{"id":123,"tag_name":"v1.2.3","draft":true,"target_commitish":"%s"}]\n' "$MOCK_SHA"
     else
       printf '[]\n'
     fi;;
-  'release create v1.2.3 --draft --target '*) touch "$MOCK_STATE";;
+  'release create v1.2.3 --draft --target '*)
+    [[ ! -e "$MOCK_STATE" ]] || { echo 'duplicate draft creation' >&2; exit 99; }
+    touch "$MOCK_STATE";;
   'api '*'/releases/123')
     if [[ ${MOCK_MISSING_ASSET:-0} == 1 ]]; then
       printf '{"id":123,"tag_name":"v1.2.3","draft":true,"target_commitish":"%s","assets":[]}\n' "$MOCK_SHA"; exit 0
     fi
-    printf '{"id":123,"tag_name":"v1.2.3","draft":true,"target_commitish":"%s","assets":[{"name":"app_1.2.3_amd64.AppImage"},{"name":"app_1.2.3_x64-setup.exe"},{"name":"app_1.2.3_universal.app.tar.gz"},{"name":"app_1.2.3_amd64.deb"},{"name":"catalog.toml"}]}\n' "$MOCK_SHA";;
+    printf '{"id":123,"tag_name":"v1.2.3","draft":true,"target_commitish":"%s","assets":[{"name":"app_1.2.3_amd64.AppImage","state":"uploaded","size":1},{"name":"app_1.2.3_x64-setup.exe","state":"uploaded","size":1},{"name":"app_1.2.3_universal.app.tar.gz","state":"uploaded","size":1},{"name":"app_1.2.3_amd64.deb","state":"uploaded","size":1},{"name":"catalog.toml","state":"uploaded","size":1}]}\n' "$MOCK_SHA" | jq --argjson size "${MOCK_SIZE:-1}" --argjson draft "$( [[ -e "$MOCK_PUBLISHED" ]] && echo false || echo true )" '.assets[0].size=$size | .draft=$draft';;
   'release edit v1.2.3 --draft=false') touch "$MOCK_PUBLISHED";;
   'release view v1.2.3 --json isDraft,tagName,assets')
-    printf '{"isDraft":false,"tagName":"v1.2.3","assets":[{"name":"app_1.2.3_amd64.AppImage"},{"name":"app_1.2.3_x64-setup.exe"},{"name":"app_1.2.3_universal.app.tar.gz"},{"name":"app_1.2.3_amd64.deb"},{"name":"catalog.toml"}]}\n';;
+    printf '{"isDraft":false,"tagName":"v1.2.3","assets":[{"name":"app_1.2.3_amd64.AppImage","state":"uploaded","size":1},{"name":"app_1.2.3_x64-setup.exe","state":"uploaded","size":1},{"name":"app_1.2.3_universal.app.tar.gz","state":"uploaded","size":1},{"name":"app_1.2.3_amd64.deb","state":"uploaded","size":1},{"name":"catalog.toml","state":"uploaded","size":1}]}\n';;
   *) printf 'Unexpected gh invocation: %s\n' "$*" >&2; exit 99;;
 esac
 MOCK
 chmod +x "$base/bin/gh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$base/bin/sleep"
+chmod +x "$base/bin/sleep"
 export PATH="$base/bin:$PATH"
 export GITHUB_REPOSITORY=example/app GITHUB_REF_TYPE=branch GITHUB_REF_NAME=master GITHUB_OUTPUT="$base/output"
 export MOCK_STATE="$base/draft" MOCK_PUBLISHED="$base/published"
@@ -57,8 +65,9 @@ if MOCK_CI=failure gate; then echo 'CI failure accepted' >&2; exit 1; fi
 # A mismatched source SHA cannot create a draft.
 if MOCK_SHA=0000000000000000000000000000000000000000 gate; then echo 'wrong CI commit accepted' >&2; exit 1; fi
 [[ ! -e "$MOCK_STATE" ]]
-# Valid request creates only a draft; no tag has been created yet.
-gate
+# The valid request creates one draft despite two stale list responses.
+MOCK_DELAY=2 gate
+[[ "$(cat "$MOCK_STATE.reads")" == 3 ]]
 grep -Fx "source_sha=$MOCK_SHA" "$GITHUB_OUTPUT"
 grep -Fx 'release_id=123' "$GITHUB_OUTPUT"
 [[ -e "$MOCK_STATE" && -z "$(git ls-remote --tags origin)" ]]
@@ -68,6 +77,8 @@ request_sha=$(git rev-parse HEAD)
 git checkout --quiet --detach "$MOCK_SHA"
 export SOURCE_SHA="$MOCK_SHA" RELEASE_TAG=v1.2.3 RELEASE_ID=123
 if MOCK_MISSING_ASSET=1 bash "$scripts/publish-release.sh"; then echo 'incomplete package matrix accepted' >&2; exit 1; fi
+[[ ! -e "$MOCK_PUBLISHED" && -z "$(git ls-remote --tags origin)" ]]
+if MOCK_SIZE=0 bash "$scripts/publish-release.sh"; then echo 'empty package accepted' >&2; exit 1; fi
 [[ ! -e "$MOCK_PUBLISHED" && -z "$(git ls-remote --tags origin)" ]]
 bash "$scripts/publish-release.sh"
 [[ -e "$MOCK_PUBLISHED" ]]
