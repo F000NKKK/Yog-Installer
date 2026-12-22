@@ -45,7 +45,7 @@ Installer checks compatibility before installing. If a download is interrupted, 
 
 Use Node.js 22, Rust 1.100.0 and your platform's Tauri system dependencies. Use the same checkout layout and dependency revisions as the [release workflow](.github/workflows/release.yml).
 
-Rust crates are resolved from crates.io; the Substrate Platform 0.6.0 UI checkout remains a local source dependency.
+Rust crates are resolved from crates.io; the Substrate Platform 0.7.0 UI checkout remains a local source dependency.
 
 <details>
 <summary>Checkout layout and commands</summary>
