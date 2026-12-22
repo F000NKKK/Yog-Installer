@@ -112,6 +112,14 @@ pub struct Unpacking {
 fn place(item: &Item, version: &str, ctx: &Context) -> Option<PathBuf> {
     match (item, item.source()) {
         (Item::Product(p), _) => Some(ctx.home.product_dir(&p.id, version)),
+        (
+            Item::Component {
+                id,
+                parallel_versions: true,
+                ..
+            },
+            Source::Adoptium { .. },
+        ) => Some(ctx.home.component_dir(id, version)),
         (_, Source::Adoptium { major }) => Some(ctx.home.jdk_dir(*major, version)),
         (_, Source::Zig) => Some(ctx.home.tool_dir(ZIG, version)),
         (Item::Component { id, .. }, Source::Git { .. } | Source::Github { .. }) => {
@@ -136,6 +144,22 @@ pub fn unpacking(item: &Item, release: &Release, ctx: &Context) -> Option<Unpack
     })
 }
 
+fn verify_jdk(staging: &Path, major: u32, version: &str) -> Result<(), String> {
+    use crate::machine::detect::{RealSystem, jdk_receipt_matches};
+    let nested = staging.join("Contents/Home");
+    let home = if nested.is_dir() { &nested } else { staging };
+    let valid = jdk_receipt_matches(home, major, version, &RealSystem)
+        && ["java", "javac"].into_iter().all(|program| {
+            home.join("bin")
+                .join(crate::machine::platform::exe(program))
+                .is_file()
+        });
+    if !valid {
+        return Err("The downloaded archive is not the selected JDK.".into());
+    }
+    Ok(())
+}
+
 /// Moves what was unpacked into its place; where `components.ydata` says it is
 /// (a JDK's home, a macOS application linked into ~/Applications).
 pub fn finish(
@@ -146,11 +170,15 @@ pub fn finish(
 ) -> Result<PathBuf, String> {
     let dest = place(item, &release.version, ctx)
         .ok_or_else(|| format!("{}: nowhere to unpack", item.id()))?;
-    files::remove_dir(&dest)?;
+    if let Source::Adoptium { major } = item.source()
+        && item.parallel_versions()
+    {
+        verify_jdk(&unpacked.staging, *major, &release.version)?;
+    }
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    std::fs::rename(&unpacked.staging, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    files::replace_dir(&unpacked.staging, &dest)?;
     match item {
         Item::Product(p) => {
             let app = files::find_app(&dest)
@@ -287,7 +315,15 @@ pub fn remove(
         (_, Source::RustTargets { targets, .. }) => {
             tools::targets_remove(item.id(), version, targets, ctx)
         }
-        (_, Source::Adoptium { major }) => files::remove_dir(&ctx.home.jdk_dir(*major, version)),
+        (_, Source::Adoptium { major }) => {
+            let legacy = ctx.home.jdk_dir(*major, version);
+            let isolated = ctx.home.component_dir(item.id(), version);
+            let root = [isolated, legacy]
+                .into_iter()
+                .find(|root| path == root || path == root.join("Contents/Home"))
+                .ok_or("The installed JDK location could not be verified.")?;
+            files::remove_dir(&root)
+        }
         _ => files::remove_dir(path),
     }
 }
@@ -361,5 +397,85 @@ mod version_tests {
         assert!(!old.exists());
         assert_eq!(std::fs::read(new.join("source.rs")).unwrap(), bytes);
         assert_eq!(std::fs::read(unrelated.join("source.rs")).unwrap(), bytes);
+    }
+
+    fn jdk_archive(path: &Path, version: &str, build: u32) {
+        let file = std::fs::File::create(path).unwrap();
+        let writer = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+        let mut tar = tar::Builder::new(writer);
+        for (name, data) in [
+            (
+                "release".to_string(),
+                format!(
+                    "JAVA_VERSION=\"{version}\"\nJAVA_RUNTIME_VERSION=\"{version}+{build}-LTS\""
+                ),
+            ),
+            (
+                format!("bin/{}", crate::machine::platform::exe("java")),
+                "fixture".into(),
+            ),
+            (
+                format!("bin/{}", crate::machine::platform::exe("javac")),
+                "fixture".into(),
+            ),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o755);
+            header.set_cksum();
+            tar.append_data(&mut header, format!("jdk/{name}"), data.as_bytes())
+                .unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap();
+    }
+
+    #[test]
+    fn jdk_archive_instances_are_validated_and_removed_independently() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path().to_path_buf());
+        let cancel = Cancel::default();
+        let sink = |_: Event| {};
+        let ctx = Context {
+            home: &home,
+            cancel: &cancel,
+            sink: &sink,
+            cargo_bin: dir.path().to_path_buf(),
+        };
+        let java = Source::Adoptium { major: 21 };
+        let jdk = Item::Component {
+            id: "jdk-kit",
+            source: &java,
+            parallel_versions: true,
+        };
+        let archive = dir.path().join("jdk.tar.gz");
+        let release = |version: &str| Release {
+            version: version.into(),
+            assets: vec![Asset {
+                name: "jdk.tar.gz".into(),
+                url: String::new(),
+                size: 0,
+                sha256: None,
+            }],
+            prerelease: false,
+            notes_url: None,
+            title: None,
+            published: None,
+        };
+        jdk_archive(&archive, "21.0.1", 1);
+        let first = install(&jdk, &release("21.0.1+1"), Some(&archive), None, &ctx).unwrap();
+        jdk_archive(&archive, "21.0.2", 2);
+        let second = install(&jdk, &release("21.0.2+2"), Some(&archive), None, &ctx).unwrap();
+        assert_eq!(first, home.component_dir("jdk-kit", "21.0.1+1"));
+        assert_eq!(second, home.component_dir("jdk-kit", "21.0.2+2"));
+        jdk_archive(&archive, "21.0.2", 3);
+        assert!(install(&jdk, &release("21.0.2+2"), Some(&archive), None, &ctx).is_err());
+        assert_eq!(
+            std::fs::read_to_string(second.join("release")).unwrap(),
+            "JAVA_VERSION=\"21.0.2\"\nJAVA_RUNTIME_VERSION=\"21.0.2+2-LTS\""
+        );
+        assert!(remove(&jdk, "21.0.1+1", &second, None, &ctx).is_err());
+        remove(&jdk, "21.0.1+1", &first, None, &ctx).unwrap();
+        assert!(!first.exists());
+        assert!(second.exists());
     }
 }

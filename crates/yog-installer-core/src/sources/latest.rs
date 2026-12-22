@@ -45,20 +45,35 @@ pub fn fetch(catalog: &Catalog) -> Latest {
     let products = catalog
         .products
         .iter()
-        .map(|p| (p.id.clone(), p.name.clone(), p.source.clone()));
-    let components = catalog
-        .components
-        .iter()
-        .map(|c| (c.id.clone(), c.name.clone(), c.source.clone()));
-    let installer = catalog
-        .installer
-        .iter()
-        .map(|i| (INSTALLER.to_string(), i.name.clone(), i.source.clone()));
+        .map(|p| (p.id.clone(), p.name.clone(), p.source.clone(), false));
+    let components = catalog.components.iter().map(|c| {
+        (
+            c.id.clone(),
+            c.name.clone(),
+            c.source.clone(),
+            c.parallel_versions,
+        )
+    });
+    let installer = catalog.installer.iter().map(|i| {
+        (
+            INSTALLER.to_string(),
+            i.name.clone(),
+            i.source.clone(),
+            false,
+        )
+    });
     let jobs: Vec<_> = products
         .chain(components)
         .chain(installer)
-        .map(|(id, name, source)| {
-            std::thread::spawn(move || (id, name, crate::sources::releases::of(&source), source))
+        .map(|(id, name, source, parallel)| {
+            std::thread::spawn(move || {
+                let list = if parallel {
+                    crate::sources::releases::parallel(&source)
+                } else {
+                    crate::sources::releases::of(&source)
+                };
+                (id, name, list, source)
+            })
         })
         .collect();
     let mut out = Latest::default();

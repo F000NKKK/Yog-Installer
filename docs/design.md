@@ -98,7 +98,13 @@ Cargo executable components can also declare parallel versions when their
 executable and version probe are specified. The installer uses a private
 component/version root, verifies the binary before atomically replacing
 that root, and checks each receipt separately without global PATH shadowing.
-Runtime tool selection and Rustup/JDK version providers still need work.
+The Adoptium provider can enumerate GA JDK history for a parallel component,
+retaining exact release/build identifiers and checksum-bearing archives.
+Parallel JDK archives use component/version directories; removal checks the
+recorded location against the isolated or legacy JDK root. Detection retains
+each valid managed JDK and reports independent system JDKs. The shipped JDK
+entries remain single-version until runtime profile selection is integrated.
+Runtime tool selection and Rustup version providers still need work.
 Cargo parallel policy is not enabled for shipped tool entries until product
 launch and build selection use these private roots. Development-component version
 selection, instance storage and launchers, migration, shared-component

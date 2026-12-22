@@ -92,6 +92,14 @@ pub fn of(source: &Source) -> Result<Vec<Release>, String> {
     }
 }
 
+/// The full selectable release history of an isolated component.
+pub fn parallel(source: &Source) -> Result<Vec<Release>, String> {
+    match source {
+        Source::Adoptium { major } => super::adoptium::history(*major),
+        _ => of(source),
+    }
+}
+
 #[derive(Deserialize)]
 struct GhRelease {
     tag_name: String,

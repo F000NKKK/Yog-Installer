@@ -161,6 +161,31 @@ pub fn installed(catalog: &Catalog, managed: &Components, system: &dyn System) -
             }
             continue;
         }
+        if let Source::Adoptium { major } = &c.source
+            && c.parallel_versions
+        {
+            // Keep each independently installed JDK whose release file
+            // still identifies the requested major; discover external ones too.
+            out.retain(|f| {
+                f.id != c.id
+                    || f.path
+                        .as_ref()
+                        .is_some_and(|path| jdk_receipt_matches(path, *major, &f.version, system))
+            });
+            for (version, path) in system_jdks(*major, system) {
+                if !out.iter().any(|f| {
+                    f.id == c.id && (f.version == version || f.path.as_ref() == Some(&path))
+                }) {
+                    out.push(Found {
+                        id: c.id.clone(),
+                        version,
+                        path: Some(path),
+                        managed: false,
+                    });
+                }
+            }
+            continue;
+        }
         if out.iter().any(|f| f.id == c.id) {
             continue;
         }
@@ -398,6 +423,12 @@ fn crate_version(list: &str, name: &str) -> Option<String> {
 
 /// The newest JDK of `major` the system has: `JAVA_HOME`, then the usual folders.
 fn system_jdk(major: u32, system: &dyn System) -> Option<(String, PathBuf)> {
+    system_jdks(major, system)
+        .into_iter()
+        .max_by(|a, b| crate::plans::compat::compare(&a.0, &b.0))
+}
+
+fn system_jdks(major: u32, system: &dyn System) -> Vec<(String, PathBuf)> {
     let homes = system.env("JAVA_HOME").map(PathBuf::from).into_iter();
     let homes = homes.chain(
         JDK_FOLDERS
@@ -406,9 +437,61 @@ fn system_jdk(major: u32, system: &dyn System) -> Option<(String, PathBuf)> {
     );
     homes
         .flat_map(|h| [h.join("Contents/Home"), h])
-        .filter_map(|h| Some((jdk_version(&system.read(&h.join("release"))?)?, h)))
-        .filter(|(v, _)| v.split('.').next().and_then(|m| m.parse().ok()) == Some(major))
-        .max_by(|a, b| crate::plans::compat::compare(&a.0, &b.0))
+        .filter_map(|h| Some((jdk_at(&h, major, system)?, h)))
+        .collect()
+}
+
+fn jdk_at(path: &Path, major: u32, system: &dyn System) -> Option<String> {
+    let version = jdk_version(&system.read(&path.join("release"))?)?;
+    (version.split('.').next().and_then(|m| m.parse().ok()) == Some(major)).then_some(version)
+}
+
+/// Compare the complete build number, including Adoptium's encoded fourth
+/// OpenJDK version component, to the version recorded by the release API.
+pub(crate) fn jdk_receipt_matches(
+    path: &Path,
+    major: u32,
+    version: &str,
+    system: &dyn System,
+) -> bool {
+    let identity = || {
+        let expected = semver::Version::parse(version).ok()?;
+        let release = system.read(&path.join("release"))?;
+        let actual = jdk_version(&release)?;
+        let mut parts = actual.split('.').map(str::parse::<u64>);
+        let base = (
+            parts.next()?.ok()?,
+            parts.next()?.ok()?,
+            parts.next()?.ok()?,
+        );
+        if base != (expected.major, expected.minor, expected.patch)
+            || expected.major != u64::from(major)
+        {
+            return None;
+        }
+        let fourth = parts.next().transpose().ok()?.unwrap_or(0);
+        let runtime = release
+            .lines()
+            .find_map(|line| line.strip_prefix("JAVA_RUNTIME_VERSION="))?;
+        let build = runtime
+            .trim_matches('"')
+            .split_once('+')?
+            .1
+            .split('-')
+            .next()?
+            .parse::<u64>()
+            .ok()?;
+        let encoded = fourth.checked_mul(100_000_000)?.checked_add(build)?;
+        let expected_build = expected
+            .build
+            .as_str()
+            .split('.')
+            .next()?
+            .parse::<u64>()
+            .ok()?;
+        (encoded == expected_build).then_some(())
+    };
+    identity().is_some()
 }
 
 /// The version in a JDK's `release` file (`JAVA_VERSION="21.0.5"`).
@@ -491,6 +574,81 @@ mod tests {
         assert_eq!(
             versions,
             [("0.57.1", false), ("0.58.1", true), ("0.59.0", true)]
+        );
+    }
+
+    #[test]
+    fn jdk_receipt_checks_the_encoded_patch_and_build() {
+        let path = PathBuf::from("/managed/jdk");
+        let mut system = Fake::default();
+        system.files.insert(
+            path.join("release"),
+            "JAVA_VERSION=\"21.0.13.1\"\nJAVA_RUNTIME_VERSION=\"21.0.13.1+2-LTS\"".into(),
+        );
+        assert!(jdk_receipt_matches(
+            &path,
+            21,
+            "21.0.13+100000002.0.LTS",
+            &system
+        ));
+        assert!(!jdk_receipt_matches(
+            &path,
+            21,
+            "21.0.13+100000003.0.LTS",
+            &system
+        ));
+        assert!(!jdk_receipt_matches(&path, 21, "21.0.13+2.0.LTS", &system));
+    }
+
+    #[test]
+    fn parallel_jdk_detection_preserves_managed_versions_and_external_jdks() {
+        let mut catalog = Catalog::test_catalog();
+        let java = catalog
+            .components
+            .iter_mut()
+            .find(|c| matches!(c.source, Source::Adoptium { major: 21 }))
+            .unwrap();
+        java.parallel_versions = true;
+        let id = java.id.clone();
+        let mut system = Fake::default();
+        let mut receipts = Components::default();
+        for (version, file) in [
+            ("21.0.1+1", Some("21.0.1")),
+            ("21.0.2+2", Some("21.0.2")),
+            ("21.0.3+3", None),
+        ] {
+            let path = PathBuf::from("/managed").join(version);
+            if let Some(actual) = file {
+                system.files.insert(
+                    path.join("release"),
+                    format!(
+                        "JAVA_VERSION=\"{actual}\"\nJAVA_RUNTIME_VERSION=\"{actual}+{}-LTS\"",
+                        version.split_once('+').unwrap().1
+                    ),
+                );
+            }
+            receipts.put(yog_home::components::Installed {
+                id: id.clone(),
+                version: version.into(),
+                path,
+            });
+        }
+        let external = PathBuf::from("/usr/lib/jvm/external");
+        system
+            .dirs
+            .insert(PathBuf::from("/usr/lib/jvm"), vec![external.clone()]);
+        system
+            .files
+            .insert(external.join("release"), "JAVA_VERSION=\"21.0.4\"".into());
+        let found = installed(&catalog, &receipts, &system);
+        let versions: std::collections::BTreeSet<_> = found
+            .iter()
+            .filter(|f| f.id == id)
+            .map(|f| (f.version.as_str(), f.managed))
+            .collect();
+        assert_eq!(
+            versions,
+            [("21.0.1+1", true), ("21.0.2+2", true), ("21.0.4", false)].into()
         );
     }
 

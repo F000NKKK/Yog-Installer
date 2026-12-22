@@ -460,6 +460,7 @@ impl Catalog {
                     c.source,
                     Source::Git { .. }
                         | Source::Github { .. }
+                        | Source::Adoptium { .. }
                         | Source::Crate {
                             executable: Some(_),
                             ..
