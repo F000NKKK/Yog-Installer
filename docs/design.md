@@ -47,7 +47,10 @@ A Cargo source can declare its executable as
 The installer verifies the executable's reported semantic version, rather than
 assuming the executable name from the crate name or accepting a stale receipt.
 A Cargo tool uses the Rust channel reachable through its own component
-dependencies; unrelated Rust channels no longer influence it.
+dependencies; unrelated Rust channels no longer influence it. Rustup
+components can declare a probe: a fixed `--version` check with an expected
+prefix, or a file relative to the installed sysroot. The catalog cannot
+supply arbitrary command arguments or escape that sysroot through a path.
 
 ## Installer 2.0 architecture
 

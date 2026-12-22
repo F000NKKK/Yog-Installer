@@ -178,9 +178,12 @@ fn rust_source_at(source: &Source, version: &str) -> Source {
         Source::Rustup { .. } => Source::Rustup {
             toolchain: version.to_owned(),
         },
-        Source::RustComponent { component, .. } => Source::RustComponent {
+        Source::RustComponent {
+            component, probe, ..
+        } => Source::RustComponent {
             toolchain: version.to_owned(),
             component: component.clone(),
+            probe: probe.clone(),
         },
         Source::RustTargets { targets, .. } => Source::RustTargets {
             toolchain: version.to_owned(),
@@ -212,6 +215,7 @@ fn on_system(
         Source::RustComponent {
             toolchain,
             component,
+            probe,
         } => {
             let list = system.run(
                 &bin.join(crate::machine::platform::exe("rustup")),
@@ -224,8 +228,11 @@ fn on_system(
                         .strip_prefix(component)
                         .is_some_and(|suffix| suffix.starts_with('-'))
             });
-            (recorded && rust_component_works(system, &bin, toolchain, component))
-                .then(|| (toolchain.clone(), None))
+            (recorded
+                && probe
+                    .as_ref()
+                    .is_none_or(|probe| rust_component_works(system, &bin, toolchain, probe)))
+            .then(|| (toolchain.clone(), None))
         }
         Source::RustTargets { toolchain, targets } => {
             let list = system.run(
@@ -265,24 +272,22 @@ fn on_system(
 }
 
 /// A rustup registration can outlive a removed executable or source tree.
-fn rust_component_works(system: &dyn System, bin: &Path, toolchain: &str, component: &str) -> bool {
+fn rust_component_works(
+    system: &dyn System,
+    bin: &Path,
+    toolchain: &str,
+    probe: &crate::sources::catalog::RustComponentProbe,
+) -> bool {
+    use crate::sources::catalog::RustComponentProbe;
     let rustup = bin.join(crate::machine::platform::exe("rustup"));
-    match component {
-        "rust-analyzer" => system
-            .run(&rustup, &["run", toolchain, "rust-analyzer", "--version"])
-            .is_some_and(|output| output.starts_with("rust-analyzer ")),
-        "rust-src" => system
+    match probe {
+        RustComponentProbe::Version { binary, prefix } => system
+            .run(&rustup, &["run", toolchain, binary, "--version"])
+            .is_some_and(|output| output.starts_with(prefix)),
+        RustComponentProbe::SysrootFile { path } => system
             .run(&rustup, &["run", toolchain, "rustc", "--print", "sysroot"])
             .filter(|root| !root.trim().is_empty())
-            .is_some_and(|root| {
-                system
-                    .read(
-                        &Path::new(root.trim())
-                            .join("lib/rustlib/src/rust/library/core/src/lib.rs"),
-                    )
-                    .is_some()
-            }),
-        _ => true,
+            .is_some_and(|root| system.read(&Path::new(root.trim()).join(path)).is_some()),
     }
 }
 
@@ -499,6 +504,35 @@ mod tests {
         let ready = installed(&catalog, &managed, &sys);
         assert!(ready.iter().any(|f| f.id == "rust.analyzer" && f.managed));
         assert!(ready.iter().any(|f| f.id == "rust.src" && !f.managed));
+    }
+
+    #[test]
+    fn toolchain_component_checks_use_declared_probe_not_component_name() {
+        let catalog = Catalog::parse(&crate::sources::catalog::BUILT_IN
+            .replace("component = \"rust-analyzer\", probe = { kind = \"version\", binary = \"rust-analyzer\", prefix = \"rust-analyzer \" }",
+                "component = \"custom-tool\", probe = { kind = \"version\", binary = \"custom-bin\", prefix = \"custom version \" }"))
+            .unwrap();
+        let rustup = crate::machine::platform::exe("rustup");
+        let mut system = Fake::default();
+        system.runs.insert(
+            format!("{rustup} component list --installed --toolchain 1.100.0"),
+            "custom-tool\n".into(),
+        );
+        let managed = Components::default();
+        assert!(
+            !installed(&catalog, &managed, &system)
+                .iter()
+                .any(|f| f.id == "rust.analyzer")
+        );
+        system.runs.insert(
+            format!("{rustup} run 1.100.0 custom-bin --version"),
+            "custom version 1.2.3\n".into(),
+        );
+        assert!(
+            installed(&catalog, &managed, &system)
+                .iter()
+                .any(|f| f.id == "rust.analyzer")
+        );
     }
 
     #[test]

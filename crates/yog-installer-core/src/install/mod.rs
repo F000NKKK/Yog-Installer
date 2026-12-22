@@ -204,6 +204,7 @@ pub fn install(
             Source::RustComponent {
                 toolchain,
                 component,
+                ..
             },
         ) => tools::component(item.id(), toolchain, component, ctx),
         (_, Source::RustTargets { toolchain, targets }) => {

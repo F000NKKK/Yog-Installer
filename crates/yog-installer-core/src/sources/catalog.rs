@@ -35,6 +35,9 @@ pub enum Source {
     RustComponent {
         toolchain: String,
         component: String,
+        /// Optional read-only verification beyond the rustup receipt.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        probe: Option<RustComponentProbe>,
     },
     /// Rust targets of a toolchain, through rustup.
     RustTargets {
@@ -47,6 +50,41 @@ pub enum Source {
     Zig,
 }
 
+/// Read-only rustup verification, defined by the component's catalog entry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum RustComponentProbe {
+    Version { binary: String, prefix: String },
+    SysrootFile { path: String },
+}
+
+impl RustComponentProbe {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Version { binary, prefix } => {
+                valid_binary(binary) && !prefix.trim().is_empty() && !prefix.contains(['\r', '\n'])
+            }
+            Self::SysrootFile { path } => path.split('/').all(|segment| {
+                !segment.is_empty()
+                    && segment != "."
+                    && segment != ".."
+                    && segment
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            }),
+        }
+    }
+}
+
+fn valid_binary(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
 /// The executable and version output contract of a Cargo package.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CrateExecutable {
@@ -56,11 +94,7 @@ pub struct CrateExecutable {
 
 impl CrateExecutable {
     fn valid(&self) -> bool {
-        !self.name.is_empty()
-            && self
-                .name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        valid_binary(&self.name)
             && !self.version_prefix.trim().is_empty()
             && !self.version_prefix.contains(['\r', '\n'])
     }
@@ -258,6 +292,13 @@ impl Catalog {
             {
                 return Err(format!("catalog: {id} has an invalid executable identity"));
             }
+            if let Source::RustComponent {
+                probe: Some(probe), ..
+            } = source
+                && !probe.valid()
+            {
+                return Err(format!("catalog: {id} has an invalid verification probe"));
+            }
         }
         let mut ids = HashSet::new();
         let all = self
@@ -372,6 +413,27 @@ mod tests {
             Catalog::parse(&invalid)
                 .unwrap_err()
                 .contains("invalid executable identity")
+        );
+    }
+
+    #[test]
+    fn invalid_toolchain_probe_paths_are_rejected() {
+        for path in [
+            "../secret",
+            "/outside",
+            "C:\\outside",
+            "valid/../outside",
+            "",
+        ] {
+            let probe = RustComponentProbe::SysrootFile { path: path.into() };
+            assert!(!probe.valid());
+        }
+        let invalid =
+            BUILT_IN.replace("lib/rustlib/src/rust/library/core/src/lib.rs", "../outside");
+        assert!(
+            Catalog::parse(&invalid)
+                .unwrap_err()
+                .contains("invalid verification probe")
         );
     }
 
