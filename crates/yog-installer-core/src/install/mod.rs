@@ -99,10 +99,9 @@ pub struct Unpacking {
 fn place(item: &Item, version: &str, ctx: &Context) -> Option<PathBuf> {
     match (item, item.source()) {
         (Item::Product(p), _) => Some(ctx.home.product_dir(&p.id, version)),
-        (_, Source::Git { .. }) => Some(ctx.home.loader_sdk_dir(version)),
         (_, Source::Adoptium { major }) => Some(ctx.home.jdk_dir(*major, version)),
         (_, Source::Zig) => Some(ctx.home.tool_dir(ZIG, version)),
-        (Item::Component { id, .. }, Source::Github { .. }) => {
+        (Item::Component { id, .. }, Source::Git { .. } | Source::Github { .. }) => {
             Some(ctx.home.component_dir(id, version))
         }
         _ => None,
@@ -263,5 +262,75 @@ pub fn remove(
         }
         (_, Source::Adoptium { major }) => files::remove_dir(&ctx.home.jdk_dir(*major, version)),
         _ => files::remove_dir(path),
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    #[test]
+    fn installed_source_archives_have_isolated_component_and_version_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path().to_path_buf());
+        let cancel = Cancel::default();
+        let sink = |_: Event| {};
+        let ctx = Context {
+            home: &home,
+            cancel: &cancel,
+            sink: &sink,
+            cargo_bin: dir.path().to_path_buf(),
+        };
+        let source = Source::Git {
+            repo: "owner/repo".into(),
+        };
+        let item = Item::Component {
+            id: "development-kit",
+            source: &source,
+        };
+        let other = Item::Component {
+            id: "another-kit",
+            source: &source,
+        };
+        let archive = dir.path().join(SOURCE_ARCHIVE);
+        let file = std::fs::File::create(&archive).unwrap();
+        let writer = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+        let mut tar = tar::Builder::new(writer);
+        let bytes = b"source";
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append_data(&mut header, "repo/source.rs", &bytes[..])
+            .unwrap();
+        tar.into_inner().unwrap().finish().unwrap();
+        let release = |version: &str| Release {
+            version: version.into(),
+            assets: vec![Asset {
+                name: SOURCE_ARCHIVE.into(),
+                url: String::new(),
+                size: 0,
+                sha256: None,
+            }],
+            prerelease: false,
+            notes_url: None,
+            title: None,
+            published: None,
+        };
+        let old = install(&item, &release("1.0.0"), Some(&archive), None, &ctx).unwrap();
+        let new = install(&item, &release("2.0.0"), Some(&archive), None, &ctx).unwrap();
+        let unrelated = install(&other, &release("2.0.0"), Some(&archive), None, &ctx).unwrap();
+        assert_eq!(old, home.component_dir("development-kit", "1.0.0"));
+        assert_eq!(new, home.component_dir("development-kit", "2.0.0"));
+        assert_ne!(unrelated, new);
+        let corrupt = dir.path().join("corrupt.tar.gz");
+        std::fs::write(&corrupt, b"not an archive").unwrap();
+        assert!(install(&item, &release("3.0.0"), Some(&corrupt), None, &ctx).is_err());
+        assert_eq!(std::fs::read(old.join("source.rs")).unwrap(), bytes);
+        assert_eq!(std::fs::read(new.join("source.rs")).unwrap(), bytes);
+        remove(&item, "1.0.0", &old, None, &ctx).unwrap();
+        assert!(!old.exists());
+        assert_eq!(std::fs::read(new.join("source.rs")).unwrap(), bytes);
+        assert_eq!(std::fs::read(unrelated.join("source.rs")).unwrap(), bytes);
     }
 }

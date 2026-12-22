@@ -12,7 +12,7 @@ the editor and itself.
 | **Products** | Yog IDLE | `~/.yog/products/<id>/<version>` (a launcher entry for the OS) |
 | **Build tools** | Rust toolchain and the five targets a `.yog` carries, zig, cargo-zigbuild, the Yog CLI | rustup's and cargo's own places (`~/.cargo`) |
 | **Java** | JDK 17, 21, 25 (Temurin) | `~/.yog/jdk/<major>/<version>` |
-| **SDKs** | Yog Mod Loader SDK (a release's source, run by its `build.sh`) | `~/.yog/sdk/loader/<version>` |
+| **SDKs** | Yog Mod Loader SDK (a release's source, run by its `build.sh`) | `~/.yog/components/<id>/<version>` (existing SDK receipt paths retained) |
 | **Game instances** (later) | Fabric 26.2 with the Yog jar of a release | `~/.yog/instances/<loader>-<mc>` |
 
 Everything installed is listed in `~/.yog/components.ydata` (crate
@@ -85,7 +85,11 @@ without selections conservatively claim the components already installed;
 they never lose shared tools as a side effect of another product change.
 
 Repository-owned catalog distribution, executable identity and per-component
-Rust dependency resolution are implemented. Development-component version
+Rust dependency resolution are implemented. Source and GitHub archive
+components may declare `parallel_versions = true`: newer versions install
+without removing the previous archive or its receipt. New source archives
+use independent component and version directories; existing receipt paths
+remain valid. Explicit version choices and per-version ownership follow. Development-component version
 selection, instance storage and launchers, migration, shared-component
 ownership, and channel-specific packaging and publication still need
 implementation and end-to-end verification before 2.0.0.

@@ -105,7 +105,10 @@ pub fn components(
         .components
         .iter()
         .map(|c| {
-            let have = installed.iter().find(|f| f.id == c.id);
+            let have = installed
+                .iter()
+                .filter(|f| f.id == c.id)
+                .max_by(|a, b| crate::plans::compat::compare(&a.version, &b.version));
             let newest = latest.get(&c.id);
             let item = install::Item::Component {
                 id: &c.id,
@@ -143,23 +146,7 @@ pub fn conflicts(
     plan: &crate::plans::engine::Plan,
     installed: &[Found],
 ) -> Vec<Conflict> {
-    let mut versions: BTreeMap<String, String> = installed
-        .iter()
-        .map(|f| (f.id.clone(), f.version.clone()))
-        .collect();
-    for change in &plan.changes {
-        match change {
-            Change::Install { id, version }
-            | Change::Update {
-                id, to: version, ..
-            } => {
-                versions.insert(id.clone(), version.clone());
-            }
-            Change::Remove { id, .. } => {
-                versions.remove(id);
-            }
-        }
-    }
+    let versions = effective_versions(installed, &plan.changes);
     let chosen: Vec<(String, String, Needs)> = plan
         .releases
         .iter()
@@ -173,6 +160,47 @@ pub fn conflicts(
         })
         .collect();
     crate::plans::compat::check(&chosen, &versions)
+}
+
+/// The newest version remaining after the actual version-scoped changes.
+/// Earlier receipts must neither shadow newer ones nor vanish when one is removed.
+fn effective_versions(installed: &[Found], changes: &[Change]) -> BTreeMap<String, String> {
+    let mut instances: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
+    for found in installed {
+        instances
+            .entry(found.id.clone())
+            .or_default()
+            .insert(found.version.clone());
+    }
+    for change in changes {
+        match change {
+            Change::Install { id, version } => {
+                instances
+                    .entry(id.clone())
+                    .or_default()
+                    .insert(version.clone());
+            }
+            Change::Update { id, from, to } => {
+                let versions = instances.entry(id.clone()).or_default();
+                versions.remove(from);
+                versions.insert(to.clone());
+            }
+            Change::Remove { id, version } => {
+                if let Some(versions) = instances.get_mut(id) {
+                    versions.remove(version);
+                }
+            }
+        }
+    }
+    instances
+        .into_iter()
+        .filter_map(|(id, versions)| {
+            versions
+                .into_iter()
+                .max_by(|a, b| crate::plans::compat::compare(a, b))
+                .map(|version| (id, version))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -194,6 +222,40 @@ mod tests {
         let component = catalog.component("yog.cli").unwrap();
         let required = component.minimum_version.as_deref();
         assert_eq!(cli.required_version.as_deref(), required);
+    }
+
+    #[test]
+    fn effective_versions_keep_an_older_instance_after_removing_the_newer_one() {
+        let installed = [
+            Found {
+                id: "sdk".into(),
+                version: "2.0.0".into(),
+                path: None,
+                managed: true,
+            },
+            Found {
+                id: "sdk".into(),
+                version: "1.0.0".into(),
+                path: None,
+                managed: true,
+            },
+        ];
+        assert_eq!(
+            effective_versions(&installed, &[])
+                .get("sdk")
+                .map(String::as_str),
+            Some("2.0.0")
+        );
+        let removed = [Change::Remove {
+            id: "sdk".into(),
+            version: "2.0.0".into(),
+        }];
+        assert_eq!(
+            effective_versions(&installed, &removed)
+                .get("sdk")
+                .map(String::as_str),
+            Some("1.0.0")
+        );
     }
 
     #[test]

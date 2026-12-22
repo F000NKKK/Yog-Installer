@@ -1,6 +1,6 @@
 # Repository catalog registry: it contains discovery coordinates, not product definitions.
 schema = 1
-revision = 12
+revision = 13
 
 [installer]
 name = "Yog Installer"
@@ -20,4 +20,4 @@ bootstrap = { commit = "99e7d125394aa9c6d918d2d83565636c9d84a726", path = "insta
 [[repository]]
 repo = "F000NKKK/Yog-Mod-Loader"
 asset = "installer-catalog.toml"
-bootstrap = { commit = "91dca49974cdfc72ffd6695057b68c76a3c2358d", path = "installer/catalog.toml" }
+bootstrap = { commit = "cfe7ab8f59ac9219f5a4068f590a043414657c3d", path = "installer/catalog.toml" }

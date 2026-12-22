@@ -251,6 +251,9 @@ pub struct Component {
     /// even if it was installed before Yog Installer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum_version: Option<String>,
+    /// Keep independently versioned archives side by side rather than replacing them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parallel_versions: bool,
     pub source: Source,
 }
 
@@ -452,6 +455,14 @@ impl Catalog {
             }
         }
         for c in &self.components {
+            if c.parallel_versions
+                && !matches!(c.source, Source::Git { .. } | Source::Github { .. })
+            {
+                return Err(format!(
+                    "catalog: {} cannot install archive versions in parallel",
+                    c.id
+                ));
+            }
             if !self.groups.iter().any(|g| g.id == c.group) {
                 return Err(missing("group", &c.id, &c.group));
             }
@@ -559,6 +570,29 @@ mod tests {
             Catalog::parse(&invalid)
                 .unwrap_err()
                 .contains("invalid verification probe")
+        );
+    }
+
+    #[test]
+    fn only_isolated_archive_sources_can_declare_parallel_versions() {
+        let mut catalog = Catalog::test_catalog();
+        assert!(
+            catalog
+                .component("yog.sdk.loader")
+                .unwrap()
+                .parallel_versions
+        );
+        let cli = catalog
+            .components
+            .iter_mut()
+            .find(|c| c.id == "yog.cli")
+            .unwrap();
+        cli.parallel_versions = true;
+        assert!(
+            catalog
+                .check()
+                .unwrap_err()
+                .contains("cannot install archive versions in parallel")
         );
     }
 

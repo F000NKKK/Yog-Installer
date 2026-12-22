@@ -161,11 +161,24 @@ pub fn changes(
     let mut out = Vec::new();
     for id in in_order(catalog, wanted) {
         let Some(to) = latest.get(&id) else { continue };
-        match installed.iter().find(|f| f.id == id) {
+        let current = installed
+            .iter()
+            .filter(|f| f.id == id)
+            .max_by(|a, b| crate::plans::compat::compare(&a.version, &b.version));
+        match current {
             None => out.push(Change::Install {
                 id,
                 version: to.clone(),
             }),
+            Some(f)
+                if requires_upgrade(catalog, &id, f, to)
+                    && catalog.component(&id).is_some_and(|c| c.parallel_versions) =>
+            {
+                out.push(Change::Install {
+                    id,
+                    version: to.clone(),
+                })
+            }
             Some(f) if requires_upgrade(catalog, &id, f, to) => out.push(Change::Update {
                 id,
                 from: f.version.clone(),
@@ -293,6 +306,32 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn parallel_archive_updates_install_without_replacing_an_existing_version() {
+        let mut catalog = Catalog::test_catalog();
+        let sdk = catalog
+            .components
+            .iter_mut()
+            .find(|c| c.id == "yog.sdk.loader")
+            .unwrap();
+        sdk.parallel_versions = true;
+        let wanted = [sdk.id.clone()].into();
+        let latest = [(sdk.id.clone(), "0.7.0".into())].into();
+        let installed = [found("yog.sdk.loader", "0.6.0", true)];
+        assert_eq!(
+            changes(&catalog, &wanted, &installed, &latest),
+            [Change::Install {
+                id: "yog.sdk.loader".into(),
+                version: "0.7.0".into()
+            }]
+        );
+        let installed = [
+            found("yog.sdk.loader", "0.6.0", true),
+            found("yog.sdk.loader", "0.7.0", true),
+        ];
+        assert!(changes(&catalog, &wanted, &installed, &latest).is_empty());
     }
 
     #[test]
