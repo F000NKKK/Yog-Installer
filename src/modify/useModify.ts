@@ -19,16 +19,19 @@ export function useModify(product: string) {
 
   useEffect(() => {
     if (!selection) return;
+    let current = true;
+    setPlan(null);
     const timer = setTimeout(() => {
       api.plan(product, selection).then(
         (p) => {
+          if (!current) return;
           setPlan(p);
           setError(null);
         },
-        (e) => setError(e),
+        (e) => { if (current) setError(e); },
       );
     }, REPLAN_DELAY_MS);
-    return () => clearTimeout(timer);
+    return () => { current = false; clearTimeout(timer); };
   }, [product, selection]);
 
   const toggleWorkload = (id: string) =>

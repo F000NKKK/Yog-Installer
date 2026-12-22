@@ -188,6 +188,7 @@ export const ru = {
   "the update has no .app": "Обновление не содержит пакета .app.",
   "GitHub release listing changed during pagination; retry": "Список выпусков GitHub изменился во время загрузки. Повторите попытку.",
   "GitHub release pagination exhausted": "Не удалось завершить постраничную загрузку выпусков GitHub.",
+  "No compatible product release is available.": "Нет совместимого выпуска продукта.",
   "cancelled": "Отменено.",
 } as const;
 

@@ -180,6 +180,7 @@ export const zh = {
   "the update has no .app": "更新中不包含 .app。",
   "GitHub release listing changed during pagination; retry": "GitHub 发行版列表在分页期间发生变化，请重试。",
   "GitHub release pagination exhausted": "无法完成 GitHub 发行版列表的分页加载。",
+  "No compatible product release is available.": "没有兼容的产品发行版。",
   "cancelled": "已取消。"
 } satisfies Record<keyof typeof ru, string>;
 

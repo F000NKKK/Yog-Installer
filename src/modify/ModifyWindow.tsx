@@ -40,7 +40,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
   const workloads = snapshot.workloads.filter((w) => ids.includes(w.id));
   const chosen = workloads.filter((w) => selection?.workloads.includes(w.id));
   const reasons = plan?.reasons ?? {};
-  const nothingToDo = plan !== null && plan.changes.length === 0;
+  const nothingToDo = plan !== null && plan.changes.length === 0 && !plan.selectionChanged;
   const blocked = !selection || !plan || plan.conflicts.length > 0;
 
   // Escape leaves, as the close button does.

@@ -4,5 +4,6 @@
 pub mod compat;
 pub mod engine;
 pub mod overview;
+pub mod ownership;
 pub mod progress;
 pub mod selection;

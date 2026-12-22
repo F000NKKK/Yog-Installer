@@ -16,6 +16,7 @@ use yog_installer_core::engine::{self, Mode, Plan};
 use yog_installer_core::install::Context;
 use yog_installer_core::latest::News;
 use yog_installer_core::overview::{self, ComponentView, ProductView};
+use yog_installer_core::ownership::{Ownership, OwnershipChange};
 use yog_installer_core::progress::{CANCELLED, Event};
 use yog_installer_core::releases;
 use yog_installer_core::selection::{self, Change, Selection, Why};
@@ -56,6 +57,7 @@ pub struct Snapshot {
 #[serde(rename_all = "camelCase")]
 pub struct PlanView {
     changes: Vec<Change>,
+    selection_changed: bool,
     /// Each component the selection makes, and why.
     reasons: BTreeMap<String, Why>,
     download_bytes: u64,
@@ -130,7 +132,7 @@ pub async fn snapshot(
 pub async fn selection_of(state: Shared<'_>, product: String) -> Result<Selection, String> {
     let state = Arc::clone(&state);
     blocking(move || {
-        Ok(Selection::of_installed(
+        Ok(Ownership::read(state.home()?)?.selection(
             &state.catalog(),
             &product,
             &state.installed()?,
@@ -149,12 +151,33 @@ fn plan_of(state: &AppState, product: &str, selection: &Selection) -> Result<Pla
         .iter()
         .map(|(id, r)| (id.clone(), r.version.clone()))
         .collect();
-    let changes = selection::changes(&catalog, &wanted, &state.installed()?, &versions);
+    let installed = state.installed()?;
+    if catalog.product(product).is_none() {
+        return Err("Product is not in the catalog.".into());
+    }
+    if !installed.iter().any(|f| f.id == product) && !latest.contains_key(product) {
+        return Err("No compatible product release is available.".into());
+    }
+    let ownership = Ownership::read(state.home()?)?;
+    let mut changes = selection::changes(&catalog, &wanted, &installed, &versions);
+    Ownership::protect(
+        &mut changes,
+        &ownership.removable(&catalog, product, &installed),
+    );
     let releases = latest
         .into_iter()
         .filter(|(id, _)| changes.iter().any(|c| c.id() == id))
         .collect();
-    Ok(Plan { changes, releases })
+    Ok(Plan {
+        changes,
+        releases,
+        ownership: ownership
+            .needs_commit(product, selection)
+            .then(|| OwnershipChange {
+                product: product.to_string(),
+                selection: Some(selection.clone()),
+            }),
+    })
 }
 
 #[tauri::command]
@@ -168,6 +191,7 @@ pub async fn plan(
         let plan = plan_of(&state, &product, &selection)?;
         let catalog = state.catalog();
         Ok(PlanView {
+            selection_changed: plan.ownership.is_some(),
             reasons: selection.reasons(&catalog),
             download_bytes: plan.download_size(&catalog),
             conflicts: overview::conflicts(&catalog, &plan, &state.installed()?),
@@ -309,6 +333,7 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
             Plan {
                 changes,
                 releases: [(product, release)].into(),
+                ownership: None,
             },
             Mode::default(),
             false,
@@ -332,6 +357,10 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
             id: product.clone(),
             version: found.version.clone(),
         }];
+        let ownership = OwnershipChange {
+            product: product.clone(),
+            selection: None,
+        };
         run(
             app,
             state,
@@ -339,6 +368,7 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
             Plan {
                 changes,
                 releases: Default::default(),
+                ownership: Some(ownership),
             },
             Mode::default(),
             false,

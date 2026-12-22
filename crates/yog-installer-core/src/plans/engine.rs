@@ -2,6 +2,7 @@
 //! `components.ydata`, with progress events, until it's done, fails or is cancelled.
 
 use crate::install::{self, Context, Item, archive};
+use crate::plans::ownership::{Ownership, OwnershipChange};
 use crate::plans::progress::{CANCELLED, Event};
 use crate::plans::selection::Change;
 use crate::sources::catalog::{Catalog, Source};
@@ -26,6 +27,7 @@ pub enum Mode {
 pub struct Plan {
     pub changes: Vec<Change>,
     pub releases: BTreeMap<String, Release>,
+    pub ownership: Option<OwnershipChange>,
 }
 
 impl Plan {
@@ -66,7 +68,13 @@ pub fn apply(
         packages: plan.changes.len(),
         bytes: plan.download_size(catalog),
     });
-    let result = run(catalog, plan, mode, keep_downloads, ctx);
+    let result = run(catalog, plan, mode, keep_downloads, ctx).and_then(|()| {
+        if let Some(change) = &plan.ownership {
+            ctx.cancel.check()?;
+            Ownership::commit(ctx.home, change)?;
+        }
+        Ok(())
+    });
     let cancelled = result.as_ref().is_err_and(|e| e == CANCELLED);
     ctx.sink.event(Event::Finished {
         ok: result.is_ok(),
@@ -290,4 +298,55 @@ fn download(
         &progress,
     )?;
     Ok(Some(dest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plans::progress::Cancel;
+    use crate::plans::selection::Selection;
+
+    #[test]
+    fn a_selection_only_plan_persists_ownership_but_a_cancelled_plan_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = yog_home::Home::at(dir.path().to_path_buf());
+        let catalog = Catalog::test_catalog();
+        let cancel = Cancel::default();
+        let sink = |_: Event| {};
+        let ctx = Context {
+            home: &home,
+            cancel: &cancel,
+            sink: &sink,
+            cargo_bin: dir.path().to_path_buf(),
+        };
+        let selection = Selection {
+            checked: ["zig".into()].into(),
+            ..Default::default()
+        };
+        let plan = Plan {
+            changes: vec![],
+            releases: BTreeMap::new(),
+            ownership: Some(OwnershipChange {
+                product: "yog.idle".into(),
+                selection: Some(selection.clone()),
+            }),
+        };
+        apply(&catalog, &plan, Mode::default(), false, &ctx).unwrap();
+        let read = Ownership::read(&home).unwrap();
+        assert!(!read.needs_commit("yog.idle", &selection));
+        cancel.cancel();
+        let remove = Plan {
+            changes: vec![],
+            releases: BTreeMap::new(),
+            ownership: Some(OwnershipChange {
+                product: "yog.idle".into(),
+                selection: None,
+            }),
+        };
+        assert_eq!(
+            apply(&catalog, &remove, Mode::default(), false, &ctx).unwrap_err(),
+            CANCELLED
+        );
+        assert_eq!(Ownership::read(&home).unwrap(), read);
+    }
 }

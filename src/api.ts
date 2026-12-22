@@ -109,6 +109,7 @@ export type Why =
 
 export interface PlanView {
   changes: Change[];
+  selectionChanged: boolean;
   reasons: Record<string, Why>;
   downloadBytes: number;
   conflicts: Conflict[];

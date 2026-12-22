@@ -78,6 +78,12 @@ by delivery channel, so frequent Nightly releases cannot hide Stable or
 previously installed versions needed for repair. A product's manifest, not Installer
 code, specifies its components and package identities.
 
+Each completed product modification saves its selection atomically in
+`component-ownership.toml`. A component can be removed only when the modified
+product owned it and no other installed product needs it. Old installations
+without selections conservatively claim the components already installed;
+they never lose shared tools as a side effect of another product change.
+
 Repository-owned catalog distribution, executable identity and per-component
 Rust dependency resolution are implemented. Development-component version
 selection, instance storage and launchers, migration, shared-component
