@@ -119,6 +119,7 @@ describe("language parity", () => {
     expect(installerError("Cargo install root is missing")).toBe("Каталог установки Cargo не найден.");
     expect(installerError("Cargo did not install /home/user/bin/yog")).toBe("Cargo не установил исполняемый файл /home/user/bin/yog.");
     expect(installerError("/home/user/bin/yog did not report the expected yog 0.58.1")).toBe("Файл /home/user/bin/yog не сообщил ожидаемую версию yog 0.58.1.");
+    expect(installerError("/home/user/bin/tool did not report the expected toolkit 2.0.0")).toBe("Файл /home/user/bin/tool не сообщил ожидаемую версию toolkit 2.0.0.");
 
     setLocale("en");
     expect(installerError("No Yog IDLE update is available.")).toBe("No Yog IDLE update is available.");

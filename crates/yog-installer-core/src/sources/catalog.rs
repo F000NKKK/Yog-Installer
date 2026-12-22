@@ -2,7 +2,7 @@
 //! groups, and where each component is published. See `catalog/catalog.toml`.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// The catalog this Installer was built with.
 pub const BUILT_IN: &str = include_str!("../../../../catalog/catalog.toml");
@@ -23,7 +23,12 @@ pub enum Source {
     /// A GitHub repo's release tags, installed from the tag's source.
     Git { repo: String },
     /// A crates.io crate, `cargo install`ed.
-    Crate { name: String },
+    Crate {
+        name: String,
+        /// Optional executable identity declared by the publishing repository.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        executable: Option<CrateExecutable>,
+    },
     /// A Rust toolchain, through rustup.
     Rustup { toolchain: String },
     /// An independently installable Rust toolchain component, through rustup.
@@ -40,6 +45,31 @@ pub enum Source {
     Adoptium { major: u32 },
     /// The newest stable zig, from ziglang.org.
     Zig,
+}
+
+/// The executable and version output contract of a Cargo package.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrateExecutable {
+    pub name: String,
+    pub version_prefix: String,
+}
+
+impl CrateExecutable {
+    fn valid(&self) -> bool {
+        !self.name.is_empty()
+            && self
+                .name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+            && !self.version_prefix.trim().is_empty()
+            && !self.version_prefix.contains(['\r', '\n'])
+    }
+
+    pub fn version(&self, output: &str) -> Option<String> {
+        let version = output.trim().strip_prefix(&self.version_prefix)?;
+        semver::Version::parse(version).ok()?;
+        Some(version.to_owned())
+    }
 }
 
 /// A package of a product built against the system's libraries (a Linux
@@ -183,29 +213,50 @@ impl Catalog {
         self.components.iter().find(|c| c.id == id)
     }
 
-    /// One required Rust channel for the catalog's cargo tools and targets.
-    pub fn rust_toolchain(&self) -> Option<&str> {
-        match &self.component("rust.toolchain")?.source {
-            Source::Rustup { toolchain } => Some(toolchain),
-            _ => None,
+    /// The Rust channel selected by this component's own dependency graph.
+    /// No global Rust component ID is assumed.
+    pub fn rust_toolchain_for(&self, id: &str) -> Option<&str> {
+        let mut channels = self.rust_toolchains_for(id).into_iter();
+        let first = channels.next()?;
+        channels.next().is_none().then_some(first)
+    }
+
+    fn rust_toolchains_for(&self, id: &str) -> BTreeSet<&str> {
+        let mut channels = BTreeSet::new();
+        let mut visited = HashSet::new();
+        let mut pending = self.component(id).into_iter().collect::<Vec<_>>();
+        while let Some(component) = pending.pop() {
+            if !visited.insert(&component.id) {
+                continue;
+            }
+            if let Source::Rustup { toolchain } = &component.source {
+                channels.insert(toolchain.as_str());
+            }
+            pending.extend(
+                component
+                    .requires
+                    .iter()
+                    .filter_map(|id| self.component(id)),
+            );
         }
+        channels
     }
 
     /// Ids are unique and every reference names something there.
     fn check(&self) -> Result<(), String> {
-        if let Some(component) = self.component("rust.targets")
-            && let Source::RustTargets { toolchain, .. } = &component.source
-            && self.rust_toolchain() != Some(toolchain.as_str())
+        for (id, source) in self
+            .products
+            .iter()
+            .map(|p| (&p.id, &p.source))
+            .chain(self.components.iter().map(|c| (&c.id, &c.source)))
         {
-            return Err("catalog: Rust toolchain and targets must use the same channel".into());
-        }
-        for component in &self.components {
-            if let Source::RustComponent { toolchain, .. } = &component.source
-                && self.rust_toolchain() != Some(toolchain.as_str())
+            if let Source::Crate {
+                executable: Some(executable),
+                ..
+            } = source
+                && !executable.valid()
             {
-                return Err(
-                    "catalog: Rust toolchain and components must use the same channel".into(),
-                );
+                return Err(format!("catalog: {id} has an invalid executable identity"));
             }
         }
         let mut ids = HashSet::new();
@@ -243,6 +294,28 @@ impl Catalog {
                 return Err(missing("component", &c.id, r));
             }
         }
+        for component in &self.components {
+            let channel = self.rust_toolchain_for(&component.id);
+            match &component.source {
+                Source::RustTargets { toolchain, .. } if channel != Some(toolchain.as_str()) => {
+                    return Err(
+                        "catalog: Rust toolchain and targets must use the same channel".into(),
+                    );
+                }
+                Source::RustComponent { toolchain, .. } if channel != Some(toolchain.as_str()) => {
+                    return Err(
+                        "catalog: Rust toolchain and components must use the same channel".into(),
+                    );
+                }
+                Source::Crate { .. } if self.rust_toolchains_for(&component.id).len() > 1 => {
+                    return Err(format!(
+                        "catalog: {} requires multiple Rust channels",
+                        component.id
+                    ));
+                }
+                _ => {}
+            }
+        }
         Ok(())
     }
 }
@@ -269,6 +342,40 @@ mod tests {
     }
 
     #[test]
+    fn executable_identity_is_catalog_data() {
+        let catalog = Catalog::parse(BUILT_IN).unwrap();
+        let executable = match &catalog.component("yog.cli").unwrap().source {
+            Source::Crate { executable, .. } => executable.as_ref(),
+            _ => None,
+        }
+        .unwrap();
+        assert_eq!(executable.name, "yog");
+        assert_eq!(
+            executable.version("yog 0.59.0\n").as_deref(),
+            Some("0.59.0")
+        );
+        let other = CrateExecutable {
+            name: "tool".into(),
+            version_prefix: "toolkit ".into(),
+        };
+        assert_eq!(
+            other.version("toolkit 2.0.0-beta.1").as_deref(),
+            Some("2.0.0-beta.1")
+        );
+        assert_eq!(other.version("yog 2.0.0"), None);
+        assert_eq!(other.version("toolkit broken"), None);
+        let invalid = BUILT_IN.replace(
+            "name = \"yog\", version_prefix",
+            "name = \"../yog\", version_prefix",
+        );
+        assert!(
+            Catalog::parse(&invalid)
+                .unwrap_err()
+                .contains("invalid executable identity")
+        );
+    }
+
+    #[test]
     fn a_dangling_reference_is_named() {
         let text = "[[group]]\nid = \"g\"\nname = \"G\"\n\n[[component]]\nid = \"a\"\nname = \"A\"\ndescription = \"\"\ngroup = \"g\"\nrequires = [\"b\"]\nsource = { kind = \"zig\" }\n";
         assert_eq!(
@@ -282,10 +389,43 @@ mod tests {
 mod rust_channel_tests {
     use super::*;
     #[test]
+    fn rust_channels_follow_each_component_dependency_graph() {
+        let extra = r#"
+[[component]]
+id = "compiler.legacy"
+name = "Legacy compiler"
+description = ""
+group = "build"
+source = { kind = "rustup", toolchain = "1.99.0" }
+
+[[component]]
+id = "legacy.tool"
+name = "Legacy tool"
+description = ""
+group = "build"
+requires = ["compiler.legacy"]
+source = { kind = "crate", name = "legacy-tool" }
+"#;
+        let catalog = Catalog::parse(&format!("{BUILT_IN}{extra}")).unwrap();
+        assert_eq!(catalog.rust_toolchain_for("legacy.tool"), Some("1.99.0"));
+        assert_eq!(catalog.rust_toolchain_for("yog.cli"), Some("1.100.0"));
+        assert_eq!(catalog.rust_toolchain_for("zig"), None);
+        let ambiguous = extra.replace(
+            "requires = [\"compiler.legacy\"]",
+            "requires = [\"compiler.legacy\", \"rust.toolchain\"]",
+        );
+        assert!(
+            Catalog::parse(&format!("{BUILT_IN}{ambiguous}"))
+                .unwrap_err()
+                .contains("multiple Rust channels")
+        );
+    }
+
+    #[test]
     fn bundled_catalog_matches_workspace_msrv_and_uses_one_channel() {
         let catalog = Catalog::parse(BUILT_IN).unwrap();
         assert_eq!(
-            catalog.rust_toolchain(),
+            catalog.rust_toolchain_for("yog.cli"),
             Some(env!("CARGO_PKG_RUST_VERSION"))
         );
         let bad = BUILT_IN.replace(

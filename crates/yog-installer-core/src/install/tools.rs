@@ -133,6 +133,7 @@ fn cargo_install_args(name: &str, version: &str, toolchain: Option<&str>) -> Vec
 pub fn cargo_install(
     id: &str,
     name: &str,
+    identity: Option<&crate::sources::catalog::CrateExecutable>,
     version: &str,
     toolchain: Option<&str>,
     ctx: &Context,
@@ -143,15 +144,20 @@ pub fn cargo_install(
     let mut args = cargo_install_args(name, version, toolchain);
     args.extend(["--root".to_owned(), root.to_string_lossy().into_owned()]);
     run::tool(&cargo, &args, ctx.cancel, &ctx.output(id))?;
-    let executable = bin.join(crate::machine::detect::crate_executable(name));
+    let executable = bin.join(platform::exe(identity.map_or(name, |e| &e.name)));
     if !executable.is_file() {
         return Err(format!("Cargo did not install {}", executable.display()));
     }
-    if name == "yog-cli" {
+    if let Some(identity) = identity {
         use crate::machine::detect::System;
         let reported = crate::machine::detect::RealSystem.run(&executable, &["--version"]);
-        let expected = format!("yog {version}");
-        if !reported.as_deref().is_some_and(|v| v.trim() == expected) {
+        let expected = format!("{}{version}", identity.version_prefix);
+        if reported
+            .as_deref()
+            .and_then(|v| identity.version(v))
+            .as_deref()
+            != Some(version)
+        {
             return Err(format!(
                 "{} did not report the expected {expected}",
                 executable.display()

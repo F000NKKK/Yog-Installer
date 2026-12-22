@@ -190,9 +190,14 @@ pub fn install(
             asset(item, release).map(|a| a.name.as_str()),
             ctx,
         ),
-        (_, Source::Crate { name }) => {
-            tools::cargo_install(item.id(), name, version, rust_toolchain, ctx)
-        }
+        (_, Source::Crate { name, executable }) => tools::cargo_install(
+            item.id(),
+            name,
+            executable.as_ref(),
+            version,
+            rust_toolchain,
+            ctx,
+        ),
         (_, Source::Rustup { toolchain }) => tools::toolchain(item.id(), toolchain, ctx),
         (
             _,
@@ -245,7 +250,7 @@ pub fn remove(
         (Item::Product(p), _) => {
             files::remove_product(p, &ctx.home.product_dir(&p.id, version), path, ctx)
         }
-        (_, Source::Crate { name }) => {
+        (_, Source::Crate { name, .. }) => {
             tools::cargo_uninstall(item.id(), name, rust_toolchain, path, ctx)
         }
         (_, Source::Rustup { .. }) => tools::toolchain_uninstall(item.id(), version, ctx),

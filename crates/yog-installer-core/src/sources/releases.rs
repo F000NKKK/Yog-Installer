@@ -75,7 +75,7 @@ pub fn of(source: &Source) -> Result<Vec<Release>, String> {
     match source {
         Source::Github { repo, .. } => github(repo, false),
         Source::Git { repo } => github(repo, true),
-        Source::Crate { name } => crates_io(name),
+        Source::Crate { name, .. } => crates_io(name),
         Source::Rustup { toolchain }
         | Source::RustTargets { toolchain, .. }
         | Source::RustComponent { toolchain, .. } => Ok(vec![Release::bare(toolchain)]),

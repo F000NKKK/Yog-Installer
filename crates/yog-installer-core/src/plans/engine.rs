@@ -127,7 +127,7 @@ fn run(
                         &the,
                         release,
                         download.as_deref(),
-                        catalog.rust_toolchain(),
+                        catalog.rust_toolchain_for(id),
                         ctx,
                     )?,
                 };
@@ -154,7 +154,7 @@ fn run(
                     &the,
                     version,
                     &path.unwrap_or_default(),
-                    catalog.rust_toolchain(),
+                    catalog.rust_toolchain_for(id),
                     ctx,
                 )?;
                 components.remove(id, version);

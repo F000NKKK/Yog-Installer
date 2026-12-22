@@ -42,6 +42,28 @@ A source is one of:
 | `adoptium` | Adoptium's API, newest of a major | download, unpack |
 | `zig` | ziglang.org's index, newest stable | download, unpack |
 
+A Cargo source can declare its executable as
+`executable = { name = "tool", version_prefix = "tool " }`.
+The installer verifies the executable's reported semantic version, rather than
+assuming the executable name from the crate name or accepting a stale receipt.
+A Cargo tool uses the Rust channel reachable through its own component
+dependencies; unrelated Rust channels no longer influence it.
+
+## Installer 2.0 architecture
+
+The release target is a repository-owned catalog contract. The installer will
+discover products and release descriptors, resolve dependencies from the
+selected release, and retain independent installation instances identified by
+product, major version and distribution channel. Stable and Nightly have
+separate identities and update policies. A product's manifest, not Installer
+code, specifies its components and package identities.
+
+The executable identity and per-component Rust dependency resolution above
+are the first part of this transition. Catalog distribution, version selection,
+instance storage/launchers, migration and shared-component ownership,
+and release-channel publication still need implementation and end-to-end
+verification before 2.0.0.
+
 ## Compatibility
 
 A release may carry `yog-release.json`: what it needs of the others
