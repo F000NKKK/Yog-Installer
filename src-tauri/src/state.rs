@@ -36,7 +36,7 @@ impl AppState {
         }
         let catalog = home.as_ref().map_or_else(
             |_| Catalog::built_in(),
-            |home| yog_installer_core::channel::cached(home),
+            yog_installer_core::channel::cached,
         );
         Self {
             home,
