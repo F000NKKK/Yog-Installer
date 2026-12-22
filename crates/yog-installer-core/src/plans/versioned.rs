@@ -1,4 +1,4 @@
-//! Resolve a product's selected archive instances against actual release data.
+//! Resolve a product's selected component instances against actual release data.
 
 use crate::machine::detect::Found;
 use crate::plans::engine::Plan;
@@ -56,7 +56,7 @@ impl Planning<'_> {
         };
         for id in selection::in_order(self.catalog, &wanted) {
             if self.parallel_component(&id) {
-                self.add_archive_instances(&id, &mut normal, &mut plan)?;
+                self.add_instances(&id, &mut normal, &mut plan)?;
             } else if let Some(change) = ordinary
                 .iter()
                 .find(|c| c.id() == id && !matches!(c, Change::Remove { .. }))
@@ -72,7 +72,7 @@ impl Planning<'_> {
                 .into_iter()
                 .filter(|c| matches!(c, Change::Remove { .. })),
         );
-        self.add_archive_removals(product, &normal, &mut plan);
+        self.add_removals(product, &normal, &mut plan);
         if self.ownership.needs_commit(product, &normal) {
             plan.ownership = Some(OwnershipChange {
                 product: product.into(),
@@ -82,7 +82,7 @@ impl Planning<'_> {
         Ok(plan)
     }
 
-    fn add_archive_instances(
+    fn add_instances(
         &self,
         id: &str,
         selection: &mut Selection,
@@ -104,6 +104,18 @@ impl Planning<'_> {
         });
         if versions.is_empty() {
             return Err("Select at least one available component version.".into());
+        }
+        if let Some(minimum) = self
+            .catalog
+            .component(id)
+            .and_then(|c| c.minimum_version.as_deref())
+            && !versions
+                .iter()
+                .any(|version| crate::plans::compat::compare(version, minimum).is_ge())
+        {
+            return Err(
+                "Select a component version that meets the compatibility requirement.".into(),
+            );
         }
         for version in versions.iter() {
             if !valid_version(version) {
@@ -131,7 +143,7 @@ impl Planning<'_> {
         Ok(())
     }
 
-    fn add_archive_removals(&self, product: &str, selection: &Selection, plan: &mut Plan) {
+    fn add_removals(&self, product: &str, selection: &Selection, plan: &mut Plan) {
         let removable = self
             .ownership
             .removable_instances(self.catalog, product, self.installed);

@@ -94,7 +94,13 @@ a selection can pin multiple versions from the verified release history.
 The plan keys downloads by component and version and only removes versions
 previously selected by that product and no longer selected by any other.
 Legacy selections without pins conservatively protect their installed versions.
-Runtime tool selection and isolated non-archive toolchains still need work. Development-component version
+Cargo executable components can also declare parallel versions when their
+executable and version probe are specified. The installer uses a private
+component/version root, verifies the binary before atomically replacing
+that root, and checks each receipt separately without global PATH shadowing.
+Runtime tool selection and Rustup/JDK version providers still need work.
+Cargo parallel policy is not enabled for shipped tool entries until product
+launch and build selection use these private roots. Development-component version
 selection, instance storage and launchers, migration, shared-component
 ownership, and channel-specific packaging and publication still need
 implementation and end-to-end verification before 2.0.0.

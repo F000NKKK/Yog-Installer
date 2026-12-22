@@ -124,6 +124,7 @@ pub fn components(
             let item = install::Item::Component {
                 id: &c.id,
                 source: &c.source,
+                parallel_versions: c.parallel_versions,
             };
             ComponentView {
                 id: c.id.clone(),

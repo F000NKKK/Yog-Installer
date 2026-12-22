@@ -139,6 +139,10 @@ pub fn installed(catalog: &Catalog, managed: &Components, system: &dyn System) -
             // keeping ownership only when the detected path/version match.
             let previous: Vec<_> = out.iter().filter(|f| f.id == c.id).cloned().collect();
             out.retain(|f| f.id != c.id);
+            if c.parallel_versions {
+                out.extend(parallel_executables(&c.id, executable, system, &previous));
+                continue;
+            }
             let candidate = executable_installed(executable, system, &previous);
             if let Some((version, path)) = candidate {
                 let managed = previous.iter().any(|f| {
@@ -301,6 +305,54 @@ pub(crate) fn cargo_install_bin(system: &dyn System) -> PathBuf {
         .unwrap_or_else(|| cargo_bin(system))
 }
 
+/// A managed executable must report its exact receipt version at its own
+/// path. Do not let a global Cargo binary shadow another installed instance.
+fn parallel_executables(
+    id: &str,
+    executable: &crate::sources::catalog::CrateExecutable,
+    system: &dyn System,
+    previous: &[Found],
+) -> Vec<Found> {
+    let exe = crate::machine::platform::exe(&executable.name);
+    let mut found = Vec::new();
+    for receipt in previous {
+        let Some(path) = receipt.path.as_ref() else {
+            continue;
+        };
+        let path = if path.file_name().is_some_and(|n| n == exe.as_str()) {
+            path.clone()
+        } else if path.file_name().is_some_and(|n| n == "bin") {
+            path.join(&exe)
+        } else if let Some(parent) = path.parent() {
+            parent.join(&exe)
+        } else {
+            continue;
+        };
+        let detected = system
+            .run(&path, &["--version"])
+            .and_then(|line| executable.version(&line));
+        if detected.as_deref() == Some(receipt.version.as_str()) {
+            found.push(Found {
+                id: id.into(),
+                version: receipt.version.clone(),
+                path: Some(path),
+                managed: true,
+            });
+        }
+    }
+    if let Some((version, path)) = executable_installed(executable, system, &[])
+        && !found.iter().any(|f| f.version == version)
+    {
+        found.push(Found {
+            id: id.into(),
+            version,
+            path: Some(path),
+            managed: false,
+        });
+    }
+    found
+}
+
 /// Discover a declared executable independently of Cargo's package database.
 fn executable_installed(
     executable: &crate::sources::catalog::CrateExecutable,
@@ -381,7 +433,8 @@ mod tests {
         fn run(&self, program: &Path, args: &[&str]) -> Option<String> {
             let name = program.file_name()?.to_string_lossy();
             self.runs
-                .get(&format!("{name} {}", args.join(" ")))
+                .get(&format!("{} {}", program.display(), args.join(" ")))
+                .or_else(|| self.runs.get(&format!("{name} {}", args.join(" "))))
                 .cloned()
         }
         fn read(&self, path: &Path) -> Option<String> {
@@ -396,6 +449,49 @@ mod tests {
         fn home(&self) -> Option<PathBuf> {
             Some(PathBuf::from("/home/u"))
         }
+    }
+
+    #[test]
+    fn parallel_cargo_detection_verifies_each_receipt_without_global_shadowing() {
+        let mut catalog = Catalog::test_catalog();
+        let cli = catalog
+            .components
+            .iter_mut()
+            .find(|c| c.id == "yog.cli")
+            .unwrap();
+        cli.parallel_versions = true;
+        let exe = crate::machine::platform::exe("yog");
+        let old = PathBuf::from("/managed/0.58.1/bin").join(&exe);
+        let new = PathBuf::from("/managed/0.59.0/bin").join(&exe);
+        let stale = PathBuf::from("/managed/0.60.0/bin").join(&exe);
+        let mut sys = Fake::default();
+        for (path, version) in [(&old, "0.58.1"), (&new, "0.59.0"), (&stale, "0.59.0")] {
+            sys.runs.insert(
+                format!("{} --version", path.display()),
+                format!("yog {version}"),
+            );
+        }
+        sys.runs
+            .insert(format!("{exe} --version"), "yog 0.57.1".into());
+        let mut receipts = Components::default();
+        for (version, path) in [("0.58.1", old), ("0.59.0", new), ("0.60.0", stale)] {
+            receipts.put(yog_home::components::Installed {
+                id: "yog.cli".into(),
+                version: version.into(),
+                path,
+            });
+        }
+        let found = installed(&catalog, &receipts, &sys);
+        let mut versions: Vec<_> = found
+            .iter()
+            .filter(|f| f.id == "yog.cli")
+            .map(|f| (f.version.as_str(), f.managed))
+            .collect();
+        versions.sort();
+        assert_eq!(
+            versions,
+            [("0.57.1", false), ("0.58.1", true), ("0.59.0", true)]
+        );
     }
 
     #[test]

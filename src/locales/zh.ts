@@ -187,6 +187,9 @@ export const zh = {
   "Invalid component version.": "无效的组件版本。",
   "Selected component version is not available.": "所选组件版本不可用。",
   "Component versions": "组件版本",
+  "Invalid Cargo component source.": "无效的 Cargo 组件来源。",
+  "The installed Cargo version could not be verified.": "无法验证已安装的 Cargo 组件版本。",
+  "Select a component version that meets the compatibility requirement.": "请选择符合兼容性要求的组件版本。",
   "cancelled": "已取消。"
 } satisfies Record<keyof typeof ru, string>;
 

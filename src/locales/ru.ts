@@ -195,6 +195,9 @@ export const ru = {
   "Invalid component version.": "Некорректная версия компонента.",
   "Selected component version is not available.": "Выбранная версия компонента недоступна.",
   "Component versions": "Версии компонента",
+  "Invalid Cargo component source.": "Некорректный источник компонента Cargo.",
+  "The installed Cargo version could not be verified.": "Не удалось подтвердить установленную версию Cargo-компонента.",
+  "Select a component version that meets the compatibility requirement.": "Выберите версию компонента, удовлетворяющую требованиям совместимости.",
   "cancelled": "Отменено.",
 } as const;
 

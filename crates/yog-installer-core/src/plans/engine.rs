@@ -59,6 +59,7 @@ pub fn item<'c>(catalog: &'c Catalog, id: &'c str) -> Option<Item<'c>> {
     catalog.component(id).map(|c| Item::Component {
         id: &c.id,
         source: &c.source,
+        parallel_versions: c.parallel_versions,
     })
 }
 

@@ -49,11 +49,24 @@ impl Context<'_> {
 
 /// What a component is installed from: its catalog source, or the product it is.
 pub enum Item<'a> {
-    Component { id: &'a str, source: &'a Source },
+    Component {
+        id: &'a str,
+        source: &'a Source,
+        parallel_versions: bool,
+    },
     Product(&'a Product),
 }
 
 impl Item<'_> {
+    pub fn parallel_versions(&self) -> bool {
+        matches!(
+            self,
+            Item::Component {
+                parallel_versions: true,
+                ..
+            }
+        )
+    }
     pub fn id(&self) -> &str {
         match self {
             Item::Component { id, .. } => id,
@@ -189,14 +202,7 @@ pub fn install(
             asset(item, release).map(|a| a.name.as_str()),
             ctx,
         ),
-        (_, Source::Crate { name, executable }) => tools::cargo_install(
-            item.id(),
-            name,
-            executable.as_ref(),
-            version,
-            rust_toolchain,
-            ctx,
-        ),
+        (_, Source::Crate { .. }) => tools::cargo_install(item, version, rust_toolchain, ctx),
         (_, Source::Rustup { toolchain }) => tools::toolchain(item.id(), toolchain, ctx),
         (
             _,
@@ -250,7 +256,28 @@ pub fn remove(
         (Item::Product(p), _) => {
             files::remove_product(p, &ctx.home.product_dir(&p.id, version), path, ctx)
         }
-        (_, Source::Crate { name, .. }) => {
+        (_, Source::Crate { name, executable }) => {
+            let root = ctx.home.component_dir(item.id(), version);
+            if item.parallel_versions() {
+                let expected = root.join("bin").join(crate::machine::platform::exe(
+                    executable.as_ref().map_or(name, |e| &e.name),
+                ));
+                if path == expected {
+                    return files::remove_dir(&root);
+                }
+                // A migrated global Cargo receipt may still be explicitly removed,
+                // but an absent or stale receipt must never uninstall the wrong binary.
+                use crate::machine::detect::System;
+                let actual = crate::machine::detect::RealSystem.run(path, &["--version"]);
+                if actual
+                    .as_deref()
+                    .and_then(|line| executable.as_ref()?.version(line))
+                    .as_deref()
+                    != Some(version)
+                {
+                    return Err("The installed Cargo version could not be verified.".into());
+                }
+            }
             tools::cargo_uninstall(item.id(), name, rust_toolchain, path, ctx)
         }
         (_, Source::Rustup { .. }) => tools::toolchain_uninstall(item.id(), version, ctx),
@@ -287,10 +314,12 @@ mod version_tests {
         let item = Item::Component {
             id: "development-kit",
             source: &source,
+            parallel_versions: true,
         };
         let other = Item::Component {
             id: "another-kit",
             source: &source,
+            parallel_versions: true,
         };
         let archive = dir.path().join(SOURCE_ARCHIVE);
         let file = std::fs::File::create(&archive).unwrap();

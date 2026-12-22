@@ -130,41 +130,90 @@ fn cargo_install_args(name: &str, version: &str, toolchain: Option<&str>) -> Vec
     command
 }
 
+/// A Cargo invocation with an explicit destination root and executable identity.
+struct CargoInstall<'a> {
+    item_id: &'a str,
+    executable: &'a str,
+    identity: Option<&'a crate::sources::catalog::CrateExecutable>,
+    version: &'a str,
+    command: Vec<String>,
+    ctx: &'a Context<'a>,
+}
+
+impl CargoInstall<'_> {
+    fn at(&self, root: &std::path::Path) -> Result<PathBuf, String> {
+        let cargo = self.ctx.cargo_bin.join(platform::exe("cargo"));
+        let mut args = self.command.clone();
+        args.extend(["--root".to_owned(), root.to_string_lossy().into_owned()]);
+        run::tool(
+            &cargo,
+            &args,
+            self.ctx.cancel,
+            &self.ctx.output(self.item_id),
+        )?;
+        let executable = root.join("bin").join(platform::exe(self.executable));
+        if !executable.is_file() {
+            return Err(format!("Cargo did not install {}", executable.display()));
+        }
+        if let Some(identity) = self.identity {
+            use crate::machine::detect::System;
+            let reported = crate::machine::detect::RealSystem.run(&executable, &["--version"]);
+            let expected = format!(
+                "{}{version}",
+                identity.version_prefix,
+                version = self.version
+            );
+            if reported
+                .as_deref()
+                .and_then(|v| identity.version(v))
+                .as_deref()
+                != Some(self.version)
+            {
+                return Err(format!(
+                    "{} did not report the expected {expected}",
+                    executable.display()
+                ));
+            }
+        }
+        Ok(executable)
+    }
+
+    fn isolated(&self, destination: &std::path::Path) -> Result<PathBuf, String> {
+        let parent = destination
+            .parent()
+            .ok_or("Cargo install root is missing")?;
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        let staging = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
+        self.at(staging.path())?;
+        self.ctx.cancel.check()?;
+        super::files::replace_dir(staging.path(), destination)?;
+        Ok(destination.join("bin").join(platform::exe(self.executable)))
+    }
+}
+
 pub fn cargo_install(
-    id: &str,
-    name: &str,
-    identity: Option<&crate::sources::catalog::CrateExecutable>,
+    item: &super::Item<'_>,
     version: &str,
     toolchain: Option<&str>,
     ctx: &Context,
 ) -> Result<PathBuf, String> {
-    let cargo = ctx.cargo_bin.join(platform::exe("cargo"));
+    let crate::sources::catalog::Source::Crate { name, executable } = item.source() else {
+        return Err("Invalid Cargo component source.".into());
+    };
+    let install = CargoInstall {
+        item_id: item.id(),
+        executable: executable.as_ref().map_or(name, |e| &e.name),
+        identity: executable.as_ref(),
+        version,
+        command: cargo_install_args(name, version, toolchain),
+        ctx,
+    };
+    if item.parallel_versions() {
+        return install.isolated(&ctx.home.component_dir(item.id(), version));
+    }
     let bin = crate::machine::detect::cargo_install_bin(&crate::machine::detect::RealSystem);
     let root = bin.parent().ok_or("Cargo install root is missing")?;
-    let mut args = cargo_install_args(name, version, toolchain);
-    args.extend(["--root".to_owned(), root.to_string_lossy().into_owned()]);
-    run::tool(&cargo, &args, ctx.cancel, &ctx.output(id))?;
-    let executable = bin.join(platform::exe(identity.map_or(name, |e| &e.name)));
-    if !executable.is_file() {
-        return Err(format!("Cargo did not install {}", executable.display()));
-    }
-    if let Some(identity) = identity {
-        use crate::machine::detect::System;
-        let reported = crate::machine::detect::RealSystem.run(&executable, &["--version"]);
-        let expected = format!("{}{version}", identity.version_prefix);
-        if reported
-            .as_deref()
-            .and_then(|v| identity.version(v))
-            .as_deref()
-            != Some(version)
-        {
-            return Err(format!(
-                "{} did not report the expected {expected}",
-                executable.display()
-            ));
-        }
-    }
-    Ok(executable)
+    install.at(root)
 }
 
 pub fn cargo_uninstall(
@@ -194,6 +243,95 @@ pub fn cargo_uninstall(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cargo_installs_two_local_executable_versions_without_overwriting_either() {
+        use super::*;
+        use crate::machine::detect::{RealSystem, System};
+        use crate::plans::progress::{Cancel, Event};
+        use crate::sources::catalog::CrateExecutable;
+        let dir = tempfile::tempdir().unwrap();
+        let home = yog_home::Home::at(dir.path().join("home"));
+        let cancel = Cancel::default();
+        let sink = |_: Event| {};
+        let ctx = Context {
+            home: &home,
+            cancel: &cancel,
+            sink: &sink,
+            cargo_bin: std::path::Path::new(env!("CARGO"))
+                .parent()
+                .unwrap()
+                .to_path_buf(),
+        };
+        let identity = CrateExecutable {
+            name: "example-tool".into(),
+            version_prefix: "example-tool ".into(),
+        };
+        let local = |version: &str| {
+            let source = dir.path().join(version);
+            std::fs::create_dir_all(source.join("src")).unwrap();
+            std::fs::write(source.join("Cargo.toml"), format!("[package]\nname = \"example-tool\"\nversion = \"{version}\"\nedition = \"2024\"\n")).unwrap();
+            std::fs::write(
+                source.join("src/main.rs"),
+                "fn main() { println!(\"example-tool {}\", env!(\"CARGO_PKG_VERSION\")); }",
+            )
+            .unwrap();
+            source
+        };
+        let install = |source: &std::path::Path, version: &str| {
+            CargoInstall {
+                item_id: "example",
+                executable: &identity.name,
+                identity: Some(&identity),
+                version,
+                command: vec![
+                    "install".into(),
+                    "--offline".into(),
+                    "--path".into(),
+                    source.to_string_lossy().into_owned(),
+                    "--target-dir".into(),
+                    source.join("target").to_string_lossy().into_owned(),
+                ],
+                ctx: &ctx,
+            }
+            .isolated(&home.component_dir("example", version))
+        };
+        let old_source = local("1.0.0");
+        let new_source = local("2.0.0");
+        let old = install(&old_source, "1.0.0").unwrap();
+        let new = install(&new_source, "2.0.0").unwrap();
+        assert_eq!(
+            identity
+                .version(&RealSystem.run(&old, &["--version"]).unwrap())
+                .as_deref(),
+            Some("1.0.0")
+        );
+        assert_eq!(
+            identity
+                .version(&RealSystem.run(&new, &["--version"]).unwrap())
+                .as_deref(),
+            Some("2.0.0")
+        );
+        assert!(install(&old_source, "2.0.0").is_err());
+        assert_eq!(
+            identity
+                .version(&RealSystem.run(&new, &["--version"]).unwrap())
+                .as_deref(),
+            Some("2.0.0")
+        );
+        let source = crate::sources::catalog::Source::Crate {
+            name: "example-tool".into(),
+            executable: Some(identity.clone()),
+        };
+        let item = super::super::Item::Component {
+            id: "example",
+            source: &source,
+            parallel_versions: true,
+        };
+        super::super::remove(&item, "1.0.0", &old, None, &ctx).unwrap();
+        assert!(!old.exists());
+        assert!(new.is_file());
+    }
+
     #[test]
     fn cargo_install_uses_catalog_channel_not_system_default() {
         assert_eq!(

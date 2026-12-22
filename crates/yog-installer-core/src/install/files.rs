@@ -109,6 +109,30 @@ pub fn remove_dir(dir: &Path) -> Result<(), String> {
     }
 }
 
+/// Replace a validated directory without destroying the previous one on failure.
+pub(crate) fn replace_dir(staging: &Path, destination: &Path) -> Result<(), String> {
+    if !destination.exists() {
+        return std::fs::rename(staging, destination).map_err(|e| e.to_string());
+    }
+    let parent = destination
+        .parent()
+        .ok_or("Cargo install root is missing")?;
+    let backup = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
+    let old = backup.path().join("previous");
+    std::fs::rename(destination, &old).map_err(|e| e.to_string())?;
+    if let Err(error) = std::fs::rename(staging, destination) {
+        if let Err(restore) = std::fs::rename(&old, destination) {
+            let saved = backup.keep();
+            return Err(format!(
+                "{error}; restore failed ({restore}); retained at {}",
+                saved.display()
+            ));
+        }
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
 pub(crate) fn find_app(dir: &Path) -> Option<PathBuf> {
     std::fs::read_dir(dir)
         .ok()?

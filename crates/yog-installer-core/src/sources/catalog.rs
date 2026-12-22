@@ -251,7 +251,7 @@ pub struct Component {
     /// even if it was installed before Yog Installer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum_version: Option<String>,
-    /// Keep independently versioned archives side by side rather than replacing them.
+    /// Keep independently installed versions side by side rather than replacing them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub parallel_versions: bool,
     pub source: Source,
@@ -456,10 +456,18 @@ impl Catalog {
         }
         for c in &self.components {
             if c.parallel_versions
-                && !matches!(c.source, Source::Git { .. } | Source::Github { .. })
+                && !matches!(
+                    c.source,
+                    Source::Git { .. }
+                        | Source::Github { .. }
+                        | Source::Crate {
+                            executable: Some(_),
+                            ..
+                        }
+                )
             {
                 return Err(format!(
-                    "catalog: {} cannot install archive versions in parallel",
+                    "catalog: {} cannot install versions in parallel",
                     c.id
                 ));
             }
@@ -574,7 +582,7 @@ mod tests {
     }
 
     #[test]
-    fn only_isolated_archive_sources_can_declare_parallel_versions() {
+    fn only_isolated_sources_can_declare_parallel_versions() {
         let mut catalog = Catalog::test_catalog();
         assert!(
             catalog
@@ -588,11 +596,20 @@ mod tests {
             .find(|c| c.id == "yog.cli")
             .unwrap();
         cli.parallel_versions = true;
+        assert!(catalog.check().is_ok());
+        let cli = catalog
+            .components
+            .iter_mut()
+            .find(|c| c.id == "yog.cli")
+            .unwrap();
+        if let Source::Crate { executable, .. } = &mut cli.source {
+            *executable = None;
+        }
         assert!(
             catalog
                 .check()
                 .unwrap_err()
-                .contains("cannot install archive versions in parallel")
+                .contains("cannot install versions in parallel")
         );
     }
 
