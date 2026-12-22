@@ -34,11 +34,15 @@ impl AppState {
         if let Ok(home) = &home {
             yog_installer_core::http::set_cache(home.cache_dir());
         }
+        let catalog = home.as_ref().map_or_else(
+            |_| Catalog::built_in(),
+            |home| yog_installer_core::channel::cached(home),
+        );
         Self {
             home,
             news: Mutex::new(Vec::new()),
             notices: Mutex::new(Vec::new()),
-            catalog: Mutex::new(Catalog::built_in()),
+            catalog: Mutex::new(catalog),
             latest: Mutex::new(BTreeMap::new()),
             apt_release: Mutex::new(None),
             problems: Mutex::new(Vec::new()),

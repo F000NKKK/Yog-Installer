@@ -28,10 +28,10 @@ case "$*" in
     if [[ ${MOCK_MISSING_ASSET:-0} == 1 ]]; then
       printf '{"id":123,"tag_name":"v1.2.3","draft":true,"target_commitish":"%s","assets":[]}\n' "$MOCK_SHA"; exit 0
     fi
-    printf '{"id":123,"tag_name":"v1.2.3","draft":true,"target_commitish":"%s","assets":[{"name":"app_1.2.3_amd64.AppImage","state":"uploaded","size":1},{"name":"app_1.2.3_x64-setup.exe","state":"uploaded","size":1},{"name":"app_1.2.3_universal.app.tar.gz","state":"uploaded","size":1},{"name":"app_1.2.3_amd64.deb","state":"uploaded","size":1},{"name":"catalog.toml","state":"uploaded","size":1}]}\n' "$MOCK_SHA" | jq --argjson size "${MOCK_SIZE:-1}" --argjson draft "$( [[ -e "$MOCK_PUBLISHED" ]] && echo false || echo true )" '.assets[0].size=$size | .draft=$draft';;
+    printf '{"id":123,"tag_name":"v1.2.3","draft":true,"target_commitish":"%s","assets":[{"name":"app_1.2.3_amd64.AppImage","state":"uploaded","size":1},{"name":"app_1.2.3_x64-setup.exe","state":"uploaded","size":1},{"name":"app_1.2.3_universal.app.tar.gz","state":"uploaded","size":1},{"name":"app_1.2.3_amd64.deb","state":"uploaded","size":1},{"name":"registry.toml","state":"uploaded","size":1}]}\n' "$MOCK_SHA" | jq --argjson size "${MOCK_SIZE:-1}" --argjson draft "$( [[ -e "$MOCK_PUBLISHED" ]] && echo false || echo true )" '.assets[0].size=$size | .draft=$draft';;
   'release edit v1.2.3 --draft=false') touch "$MOCK_PUBLISHED";;
   'release view v1.2.3 --json isDraft,tagName,assets')
-    printf '{"isDraft":false,"tagName":"v1.2.3","assets":[{"name":"app_1.2.3_amd64.AppImage","state":"uploaded","size":1},{"name":"app_1.2.3_x64-setup.exe","state":"uploaded","size":1},{"name":"app_1.2.3_universal.app.tar.gz","state":"uploaded","size":1},{"name":"app_1.2.3_amd64.deb","state":"uploaded","size":1},{"name":"catalog.toml","state":"uploaded","size":1}]}\n';;
+    printf '{"isDraft":false,"tagName":"v1.2.3","assets":[{"name":"app_1.2.3_amd64.AppImage","state":"uploaded","size":1},{"name":"app_1.2.3_x64-setup.exe","state":"uploaded","size":1},{"name":"app_1.2.3_universal.app.tar.gz","state":"uploaded","size":1},{"name":"app_1.2.3_amd64.deb","state":"uploaded","size":1},{"name":"registry.toml","state":"uploaded","size":1}]}\n';;
   *) printf 'Unexpected gh invocation: %s\n' "$*" >&2; exit 99;;
 esac
 MOCK

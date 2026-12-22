@@ -430,7 +430,7 @@ mod tests {
             "/usr/lib/jvm/java-17/release".into(),
             "JAVA_VERSION=\"17.0.13\"\n".into(),
         );
-        let found = installed(&Catalog::built_in(), &Components::default(), &sys);
+        let found = installed(&Catalog::test_catalog(), &Components::default(), &sys);
         let version = |id: &str| {
             found
                 .iter()
@@ -446,7 +446,7 @@ mod tests {
     }
     #[test]
     fn minimal_toolchain_does_not_count_as_installed_intelligence() {
-        let catalog = Catalog::built_in();
+        let catalog = Catalog::test_catalog();
         let mut managed = Components::default();
         managed.put(yog_home::components::Installed {
             id: "rust.analyzer".into(),
@@ -508,7 +508,7 @@ mod tests {
 
     #[test]
     fn toolchain_component_checks_use_declared_probe_not_component_name() {
-        let catalog = Catalog::parse(&crate::sources::catalog::BUILT_IN
+        let catalog = Catalog::parse(&crate::sources::catalog::TEST_CATALOG
             .replace("component = \"rust-analyzer\", probe = { kind = \"version\", binary = \"rust-analyzer\", prefix = \"rust-analyzer \" }",
                 "component = \"custom-tool\", probe = { kind = \"version\", binary = \"custom-bin\", prefix = \"custom version \" }"))
             .unwrap();
@@ -537,7 +537,7 @@ mod tests {
 
     #[test]
     fn arbitrary_declared_executable_is_detected_without_a_cargo_receipt() {
-        let text = crate::sources::catalog::BUILT_IN
+        let text = crate::sources::catalog::TEST_CATALOG
             .replace("name = \"yog-cli\", executable = { name = \"yog\", version_prefix = \"yog \" }", "name = \"some-package\", executable = { name = \"some-tool\", version_prefix = \"Some tool \" }");
         let catalog = Catalog::parse(&text).unwrap();
         let mut sys = Fake::default();
@@ -555,7 +555,7 @@ mod tests {
 
     #[test]
     fn cli_receipt_is_not_proof_of_a_working_installation() {
-        let catalog = Catalog::built_in();
+        let catalog = Catalog::test_catalog();
         let mut managed = Components::default();
         managed.put(yog_home::components::Installed {
             id: "yog.cli".into(),
@@ -594,7 +594,7 @@ mod tests {
 
     #[test]
     fn old_receipt_does_not_hide_the_new_external_toolchain() {
-        let catalog = Catalog::built_in();
+        let catalog = Catalog::test_catalog();
         let mut managed = Components::default();
         managed.put(yog_home::components::Installed {
             id: "rust.toolchain".into(),
@@ -633,7 +633,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn apt_idle_is_visible_without_an_installer_receipt() {
-        let catalog = Catalog::built_in();
+        let catalog = Catalog::test_catalog();
         let mut sys = Fake::default();
         for status in ["config-files", "unpacked", "installed"] {
             sys.runs.insert(

@@ -69,7 +69,7 @@ npm run tauri dev
 
 </details>
 
-The [catalog](catalog/catalog.toml) defines installable products, workloads and components. The [core crate](crates/yog-installer-core/) runs installation plans; the [Tauri app](src-tauri/) connects it to the [React UI](src/). See the [design notes](docs/design.md) for details.
+The [catalog registry](catalog/registry.toml) discovers repository-owned manifests for products, workloads and components. The [core crate](crates/yog-installer-core/) runs installation plans; the [Tauri app](src-tauri/) connects it to the [React UI](src/). See the [design notes](docs/design.md) for details.
 
 ## License
 

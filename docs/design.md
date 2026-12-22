@@ -23,12 +23,18 @@ overrides — our loader checkout, a JDK of its own, the NVIDIA card — go in
 
 ## The channel (catalog)
 
-`catalog/catalog.toml` says what can be installed: products, workloads,
-components, their groups, and where each one is published (`source`). It's
-built into the Installer and refreshed from the latest Yog-Installer
-release, so an Installer already out there learns of new components.
-Versions aren't in it: they come live from where each source publishes
-them — GitHub releases, crates.io, Adoptium, ziglang.org.
+The installer embeds only a discovery registry (`catalog/registry.toml`):
+the installer itself and approved repository/asset coordinates. Each owning
+repository publishes its own schema-1 `installer-catalog.toml` release
+asset. Until a repository's next release carries that asset, an immutable
+source commit and path provide its bootstrap fragment. IDLE owns the editor
+and workloads; the loader repository owns its development components.
+
+The installer combines all fragments and checks unique identifiers,
+dependency references and cycles before atomically updating its last-known-good
+resolved catalog. A failed refresh never substitutes a partial graph; an
+offline first run has no product definitions until the repository catalogs
+are fetched. Versions come from the declared providers, not the installer.
 
 A source is one of:
 

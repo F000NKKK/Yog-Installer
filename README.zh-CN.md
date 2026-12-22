@@ -69,7 +69,7 @@ npm run tauri dev
 
 </details>
 
-[目录配置](catalog/catalog.toml)定义可安装的产品、工具组和组件。[核心 crate](crates/yog-installer-core/)执行安装计划；[Tauri 应用](src-tauri/)将其与 [React 界面](src/)连接起来。详见[设计文档](docs/design.md)。
+[目录注册表](catalog/registry.toml)发现各仓库维护的产品、工具组和组件清单。[核心 crate](crates/yog-installer-core/)执行安装计划；[Tauri 应用](src-tauri/)将其与 [React 界面](src/)连接起来。详见[设计文档](docs/design.md)。
 
 ## 许可证
 

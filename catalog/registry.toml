@@ -1,0 +1,23 @@
+# Repository catalog registry: it contains discovery coordinates, not product definitions.
+schema = 1
+revision = 10
+
+[installer]
+name = "Yog Installer"
+program = "yog-installer"
+[installer.source]
+kind = "github"
+repo = "F000NKKK/Yog-Installer"
+channel = { kind = "stable" }
+assets = { "linux-x86_64" = "_amd64.AppImage", "windows-x86_64" = "_x64-setup.exe", "macos-x86_64" = "_universal.app.tar.gz", "macos-aarch64" = "_universal.app.tar.gz" }
+
+[[repository]]
+repo = "F000NKKK/Yog-IDLE"
+asset = "installer-catalog.toml"
+channel = { kind = "stable" }
+bootstrap = { commit = "7d7bbecdb6a0a1075b3d8836e23f4c9080a00c4b", path = "installer/catalog.toml" }
+
+[[repository]]
+repo = "F000NKKK/Yog-Mod-Loader"
+asset = "installer-catalog.toml"
+bootstrap = { commit = "91dca49974cdfc72ffd6695057b68c76a3c2358d", path = "installer/catalog.toml" }

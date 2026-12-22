@@ -6,4 +6,5 @@ pub mod channel;
 pub mod download;
 pub mod http;
 pub mod latest;
+pub(crate) mod registry;
 pub mod releases;

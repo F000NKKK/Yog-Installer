@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn incompatible_cli_is_visible_in_component_view() {
-        let catalog = Catalog::built_in();
+        let catalog = Catalog::test_catalog();
         let have = [Found {
             id: "yog.cli".into(),
             version: "0.57.1".into(),
@@ -199,7 +199,7 @@ mod tests {
     #[test]
     #[ignore]
     fn every_source_answers() {
-        let catalog = Catalog::built_in();
+        let catalog = Catalog::test_catalog();
         let crate::sources::latest::Latest {
             newest: latest,
             problems,

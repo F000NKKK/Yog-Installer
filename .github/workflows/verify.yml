@@ -55,3 +55,7 @@ jobs:
           cargo fmt --all --check
           cargo test --locked -p yog-installer-core
           cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Resolve live repository catalog manifests
+        if: runner.os == 'Linux'
+        working-directory: yog/Yog-Installer
+        run: cargo test --locked -p yog-installer-core real_repository_fragments_form_a_valid_catalog -- --ignored

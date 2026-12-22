@@ -1,11 +1,12 @@
 //! The catalog (the channel): products, workloads, components and their
-//! groups, and where each component is published. See `catalog/catalog.toml`.
+//! groups, and where each component is published. See `catalog/registry.toml`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// The catalog this Installer was built with.
-pub const BUILT_IN: &str = include_str!("../../../../catalog/catalog.toml");
+#[cfg(test)]
+pub const TEST_CATALOG: &str = include_str!("../../../../catalog/test-fixture.toml");
 
 /// Where a component's versions are published, and so how it's installed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -254,9 +255,14 @@ impl Catalog {
         Ok(catalog)
     }
 
-    /// The catalog built in (its test checks it parses; empty if it didn't).
+    /// Initial catalog contains only the embedded registry's self-installer.
     pub fn built_in() -> Self {
-        Self::parse(BUILT_IN).unwrap_or_default()
+        super::registry::Registry::built_in().empty_catalog()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_catalog() -> Self {
+        Self::parse(TEST_CATALOG).expect("catalog fixture")
     }
 
     pub fn product(&self, id: &str) -> Option<&Product> {
@@ -300,8 +306,45 @@ impl Catalog {
         channels
     }
 
+    /// Reject cyclic dependencies before the planner can traverse them.
+    fn check_cycles(&self) -> Result<(), String> {
+        let mut counts = BTreeMap::new();
+        let mut dependents: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for component in &self.components {
+            let id = component.id.as_str();
+            counts.insert(id, component.requires.len());
+            for required in &component.requires {
+                dependents.entry(required.as_str()).or_default().push(id);
+            }
+        }
+        let mut ready: Vec<_> = counts
+            .iter()
+            .filter(|(_, n)| **n == 0)
+            .map(|(id, _)| *id)
+            .collect();
+        let mut visited = 0;
+        while let Some(id) = ready.pop() {
+            visited += 1;
+            for dependent in dependents.get(id).into_iter().flatten() {
+                if let Some(count) = counts.get_mut(dependent) {
+                    *count -= 1;
+                    if *count == 0 {
+                        ready.push(dependent);
+                    }
+                }
+            }
+        }
+        if visited != self.components.len() {
+            return Err(format!(
+                "catalog: cyclic component dependencies ({visited}/{} resolved)",
+                self.components.len()
+            ));
+        }
+        Ok(())
+    }
+
     /// Ids are unique and every reference names something there.
-    fn check(&self) -> Result<(), String> {
+    pub(crate) fn check(&self) -> Result<(), String> {
         for (id, source) in self
             .products
             .iter()
@@ -334,6 +377,15 @@ impl Catalog {
             .chain(self.workloads.iter().map(|w| &w.id))
             .chain(self.components.iter().map(|c| &c.id));
         for id in all {
+            if id.is_empty()
+                || id == "."
+                || id == ".."
+                || !id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            {
+                return Err(format!("catalog: invalid identifier `{id}`"));
+            }
             if !ids.insert(id) {
                 return Err(format!("catalog: `{id}` is there twice"));
             }
@@ -359,6 +411,7 @@ impl Catalog {
                 return Err(missing("component", &c.id, r));
             }
         }
+        self.check_cycles()?;
         for component in &self.components {
             let channel = self.rust_toolchain_for(&component.id);
             match &component.source {
@@ -391,7 +444,7 @@ mod tests {
 
     #[test]
     fn the_built_in_catalog_is_whole() {
-        let c = Catalog::parse(BUILT_IN).unwrap();
+        let c = Catalog::parse(TEST_CATALOG).unwrap();
         assert!(c.product("yog.idle").is_some());
         assert_eq!(
             c.component("yog.cli").unwrap().minimum_version.as_deref(),
@@ -408,7 +461,7 @@ mod tests {
 
     #[test]
     fn executable_identity_is_catalog_data() {
-        let catalog = Catalog::parse(BUILT_IN).unwrap();
+        let catalog = Catalog::parse(TEST_CATALOG).unwrap();
         let executable = match &catalog.component("yog.cli").unwrap().source {
             Source::Crate { executable, .. } => executable.as_ref(),
             _ => None,
@@ -429,7 +482,7 @@ mod tests {
         );
         assert_eq!(other.version("yog 2.0.0"), None);
         assert_eq!(other.version("toolkit broken"), None);
-        let invalid = BUILT_IN.replace(
+        let invalid = TEST_CATALOG.replace(
             "name = \"yog\", version_prefix",
             "name = \"../yog\", version_prefix",
         );
@@ -453,7 +506,7 @@ mod tests {
             assert!(!probe.valid());
         }
         let invalid =
-            BUILT_IN.replace("lib/rustlib/src/rust/library/core/src/lib.rs", "../outside");
+            TEST_CATALOG.replace("lib/rustlib/src/rust/library/core/src/lib.rs", "../outside");
         assert!(
             Catalog::parse(&invalid)
                 .unwrap_err()
@@ -492,7 +545,7 @@ group = "build"
 requires = ["compiler.legacy"]
 source = { kind = "crate", name = "legacy-tool" }
 "#;
-        let catalog = Catalog::parse(&format!("{BUILT_IN}{extra}")).unwrap();
+        let catalog = Catalog::parse(&format!("{TEST_CATALOG}{extra}")).unwrap();
         assert_eq!(catalog.rust_toolchain_for("legacy.tool"), Some("1.99.0"));
         assert_eq!(catalog.rust_toolchain_for("yog.cli"), Some("1.100.0"));
         assert_eq!(catalog.rust_toolchain_for("zig"), None);
@@ -501,7 +554,7 @@ source = { kind = "crate", name = "legacy-tool" }
             "requires = [\"compiler.legacy\", \"rust.toolchain\"]",
         );
         assert!(
-            Catalog::parse(&format!("{BUILT_IN}{ambiguous}"))
+            Catalog::parse(&format!("{TEST_CATALOG}{ambiguous}"))
                 .unwrap_err()
                 .contains("multiple Rust channels")
         );
@@ -509,12 +562,12 @@ source = { kind = "crate", name = "legacy-tool" }
 
     #[test]
     fn bundled_catalog_matches_workspace_msrv_and_uses_one_channel() {
-        let catalog = Catalog::parse(BUILT_IN).unwrap();
+        let catalog = Catalog::parse(TEST_CATALOG).unwrap();
         assert_eq!(
             catalog.rust_toolchain_for("yog.cli"),
             Some(env!("CARGO_PKG_RUST_VERSION"))
         );
-        let bad = BUILT_IN.replace(
+        let bad = TEST_CATALOG.replace(
             "kind = \"rust-targets\", toolchain = \"1.100.0\"",
             "kind = \"rust-targets\", toolchain = \"1.99\"",
         );

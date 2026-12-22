@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn a_workload_brings_its_parts_and_what_they_require() {
-        let catalog = Catalog::built_in();
+        let catalog = Catalog::test_catalog();
         let mut s = Selection::default();
         s.workloads.insert("yog.workload.mods".into());
         s.unchecked.insert("yog.sdk.loader".into());
@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn changes_install_requirements_first_and_keep_the_systems() {
-        let catalog = Catalog::built_in();
+        let catalog = Catalog::test_catalog();
         let wanted: BTreeSet<String> = ["yog.cli".into(), "rust.toolchain".into()].into();
         let latest: BTreeMap<String, String> = [
             ("yog.cli".into(), "0.47.1".into()),
@@ -297,7 +297,7 @@ mod tests {
 
     #[test]
     fn selected_incompatible_external_cli_is_upgraded() {
-        let catalog = Catalog::built_in();
+        let catalog = Catalog::test_catalog();
         let wanted = ["yog.cli".into(), "rust.toolchain".into()].into();
         let component = catalog.component("yog.cli").unwrap();
         let minimum = component.minimum_version.as_deref().unwrap();
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn an_external_cli_is_not_upgraded_to_an_incompatible_registry_version() {
-        let catalog = Catalog::built_in();
+        let catalog = Catalog::test_catalog();
         let wanted = ["yog.cli".into(), "rust.toolchain".into()].into();
         let latest = [
             ("yog.cli".into(), "0.58.1".into()),
@@ -345,7 +345,7 @@ mod tests {
 
     #[test]
     fn the_installed_read_back_as_checkboxes() {
-        let catalog = Catalog::built_in();
+        let catalog = Catalog::test_catalog();
         let installed = [
             found("yog.cli", "0.47.1", false),
             found("rust.toolchain", "1.100.0", false),
@@ -361,7 +361,7 @@ mod tests {
 
     #[test]
     fn what_isnt_a_component_isnt_a_checkbox() {
-        let catalog = Catalog::built_in();
+        let catalog = Catalog::test_catalog();
         let installed = [
             found(INSTALLER, "1.1.1", false),
             found("yog.idle", "2.0.2", false),
