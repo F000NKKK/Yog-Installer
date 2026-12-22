@@ -256,6 +256,10 @@ mod tests {
         let c = Catalog::parse(BUILT_IN).unwrap();
         assert!(c.product("yog.idle").is_some());
         assert_eq!(
+            c.component("yog.cli").unwrap().minimum_version.as_deref(),
+            Some("0.59.0")
+        );
+        assert_eq!(
             c.component("yog.jdk.21").unwrap().source,
             Source::Adoptium { major: 21 }
         );

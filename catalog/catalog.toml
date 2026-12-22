@@ -4,7 +4,7 @@
 # says where they're published. See docs/design.md.
 
 # Bumped with every change: an Installer takes the newest of its own and the channel's.
-revision = 5
+revision = 6
 
 # ── Yog Installer itself: updated before anything else ─────────────────────
 
@@ -126,7 +126,7 @@ name = "Yog CLI"
 description = "yog build, yog run, yog serve — builds a mod into a .yog and runs it."
 group = "build"
 requires = ["rust.toolchain"]
-minimum_version = "0.58.1"
+minimum_version = "0.59.0"
 source = { kind = "crate", name = "yog-cli" }
 
 [[component]]
