@@ -91,18 +91,12 @@ pub async fn snapshot(
         }
         let catalog = state.catalog();
         let (latest, installed) = (state.latest(), state.installed()?);
-        let apt_release = state.apt_release.locked().clone();
+        let apt_releases = state.apt_releases.locked().clone();
         let installer_update = selfupdate::newer(&latest, &version).map(|r| r.version.clone());
         Ok(Snapshot {
             home: state.home()?.root().display().to_string(),
             cache: state.home()?.cache_dir().display().to_string(),
-            products: overview::products(
-                &catalog,
-                &installed,
-                &latest,
-                &RealSystem,
-                apt_release.as_ref(),
-            ),
+            products: overview::products(&catalog, &installed, &latest, &RealSystem, &apt_releases),
             components: overview::components(&catalog, &installed, &latest),
             product_workloads: catalog
                 .products
@@ -354,14 +348,23 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
     .await
 }
 
-/// Upgrade the system Yog IDLE package using the user's APT sources.
+/// Upgrade the selected catalog product using the user's APT sources.
 #[tauri::command]
-pub async fn update_apt(state: Shared<'_>, approved_release: Option<String>) -> Result<(), String> {
+pub async fn update_apt(
+    state: Shared<'_>,
+    product_id: String,
+    approved_release: Option<String>,
+) -> Result<(), String> {
     let state = Arc::clone(&state);
     blocking(move || {
+        let catalog = state.catalog();
+        let product = catalog
+            .product(&product_id)
+            .ok_or("Product is not in the catalog.")?;
+        let release = state.apt_releases.locked().get(&product_id).cloned();
         let cancel = state.start()?;
-        let release = state.apt_release.locked().clone();
-        let result = yog_installer_core::apt::upgrade_idle(
+        let result = yog_installer_core::apt::upgrade(
+            product,
             release.as_ref(),
             approved_release.as_deref(),
             &cancel,

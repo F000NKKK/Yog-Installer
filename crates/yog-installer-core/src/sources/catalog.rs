@@ -141,6 +141,37 @@ pub struct SystemPackage {
     pub assets: BTreeMap<String, String>,
     /// The libraries (sonames) the system must have for it.
     pub needs: Vec<String>,
+    /// Optional system-owned Debian package identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debian: Option<DebianPackage>,
+}
+
+/// Data that identifies a package and its release asset, not a command.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DebianPackage {
+    pub package: String,
+    pub asset_prefix: String,
+    pub tag_prefix: String,
+}
+
+impl DebianPackage {
+    pub fn valid(&self) -> bool {
+        self.package
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            && self.package.chars().all(|c| {
+                c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '+' | '-' | '.')
+            })
+            && self
+                .asset_prefix
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            && self
+                .tag_prefix
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    }
 }
 
 impl Source {
@@ -365,6 +396,23 @@ impl Catalog {
                 && !probe.valid()
             {
                 return Err(format!("catalog: {id} has an invalid verification probe"));
+            }
+        }
+        let mut debian_packages = HashSet::new();
+        for product in &self.products {
+            if let Source::Github {
+                system: Some(system),
+                ..
+            } = &product.source
+                && let Some(debian) = &system.debian
+                && (!debian.valid()
+                    || !debian_packages.insert(&debian.package)
+                    || crate::machine::apt::descriptor(product).is_none())
+            {
+                return Err(format!(
+                    "catalog: {} has an invalid or duplicate Debian package identity",
+                    product.id
+                ));
             }
         }
         let mut ids = HashSet::new();

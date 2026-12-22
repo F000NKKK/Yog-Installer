@@ -1,39 +1,76 @@
-//! Discovery and upgrades for Yog IDLE installed as a Debian package.
+//! Discovery and upgrades for a catalog-declared Debian package.
 
 use std::path::Path;
 
 use crate::plans::progress::Cancel;
+use crate::sources::catalog::{DebianPackage, Product, Source, SystemPackage};
 use crate::sources::releases::Release;
 
 use super::apt_release;
 use super::detect::{Found, RealSystem, System};
 
-/// Catalog product installed from the Yog IDLE Debian package.
-pub const IDLE: &str = "yog.idle";
-pub(super) const PACKAGE: &str = "yog-idle";
-const PROGRAM: &str = "/usr/bin/yog-idle";
 const STATUS_QUERY: &str = "-f=${db:Status-Status}\t${Version}\n";
 const APT_GET: &str = "/usr/bin/apt-get";
 const PKEXEC: &str = "/usr/bin/pkexec";
 const UPGRADE: &[&str] = &["--only-upgrade", "--no-remove", "--assume-yes", "install"];
 
+/// Only a descriptor with safe identifiers and an asset for the current host.
+pub(crate) fn descriptor(product: &Product) -> Option<(&str, &SystemPackage, &DebianPackage)> {
+    let Source::Github {
+        repo,
+        system: Some(system),
+        ..
+    } = &product.source
+    else {
+        return None;
+    };
+    let debian = system.debian.as_ref()?;
+    let safe = |value: &str| {
+        !value.is_empty()
+            && value != "."
+            && value != ".."
+            && value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    let repo_parts: Vec<_> = repo.split('/').collect();
+    (debian.valid()
+        && safe(&product.program)
+        && repo_parts.len() == 2
+        && repo_parts.iter().all(|part| safe(part))
+        && !system.assets.is_empty()
+        && system
+            .assets
+            .values()
+            .all(|suffix| safe(suffix) && suffix.ends_with(".deb")))
+    .then_some((repo.as_str(), system, debian))
+}
+
+pub fn declared(product: &Product) -> bool {
+    cfg!(target_os = "linux")
+        && descriptor(product).is_some_and(|(_, system, _)| {
+            system.assets.contains_key(&yog_ids::platform::host_tag())
+        })
+}
+
 /// Discover an installed package without changing the package database.
-pub fn installed(system: &dyn System) -> Option<Found> {
-    if !cfg!(target_os = "linux") {
+pub fn installed(product: &Product, system: &dyn System) -> Option<Found> {
+    if !declared(product) {
         return None;
     }
+    let (_, _, debian) = descriptor(product)?;
     let status = system.run(
         Path::new("/usr/bin/dpkg-query"),
-        &["--show", STATUS_QUERY, PACKAGE],
+        &["--show", STATUS_QUERY, &debian.package],
     )?;
     let ("installed", version) = status.trim_end().split_once('\t')? else {
         return None;
     };
     let version = single_version(version)?;
     Some(Found {
-        id: IDLE.into(),
+        id: product.id.clone(),
         version: version.into(),
-        path: Some(PROGRAM.into()),
+        path: Some(Path::new("/usr/bin").join(&product.program)),
         managed: false,
     })
 }
@@ -43,10 +80,11 @@ fn single_version(version: &str) -> Option<&str> {
 }
 
 /// Get a newer candidate from configured APT sources, using Debian ordering.
-pub fn candidate(installed: &str, system: &dyn System) -> Option<String> {
+pub fn candidate(product: &Product, installed: &str, system: &dyn System) -> Option<String> {
+    let (_, _, debian) = descriptor(product)?;
     let details = system.run(
         Path::new("/usr/bin/apt-cache"),
-        &["--no-all-versions", "show", PACKAGE],
+        &["--no-all-versions", "show", &debian.package],
     )?;
     let version = details
         .lines()
@@ -64,14 +102,14 @@ pub(super) fn newer_than(version: &str, installed: &str, system: &dyn System) ->
         .is_some()
 }
 
-/// The newest eligible stable Debian package on the official Yog IDLE channel.
-pub fn newest_release(releases: &[Release]) -> Option<Release> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+/// The newest eligible stable Debian package on the declared channel.
+pub fn newest_release(product: &Product, releases: &[Release]) -> Option<Release> {
+    if !declared(product) {
         return None;
     }
     releases
         .iter()
-        .filter(|release| apt_release::asset(release).is_some())
+        .filter(|release| apt_release::asset(product, release).is_some())
         .max_by_key(|release| semver::Version::parse(&release.version).ok())
         .cloned()
 }
@@ -87,44 +125,50 @@ pub enum Upgrade {
 
 /// Prefer APT; use a verified GitHub release only as its fallback.
 pub fn available(
+    product: &Product,
     installed: &str,
     release: Option<&Release>,
     system: &dyn System,
 ) -> Option<Upgrade> {
-    if let Some(version) = candidate(installed, system) {
+    if let Some(version) = candidate(product, installed, system) {
         return Some(Upgrade::Apt(version));
     }
     let release = release?;
-    apt_release::asset(release)?;
+    apt_release::asset(product, release)?;
     newer_than(&release.version, installed, system)
         .then(|| Upgrade::Github(release.version.clone()))
 }
 
-/// Authorize upgrading the existing Yog IDLE package with APT.
+/// Authorize upgrading the existing declared package with APT.
 ///
 /// # Errors
 /// Returns an error if no eligible upgrade exists, the selected source or
 /// version changed since confirmation, or downloading/authorization fails.
-pub fn upgrade_idle(
+pub fn upgrade(
+    product: &Product,
     release: Option<&Release>,
     approved_release: Option<&str>,
     cancel: &Cancel,
 ) -> Result<(), String> {
     cancel.check()?;
-    let package = installed(&RealSystem).ok_or("Yog IDLE is not installed through APT.")?;
-    match available(&package.version, release, &RealSystem) {
+    let package =
+        installed(product, &RealSystem).ok_or("The product is not installed through APT.")?;
+    let (_, _, debian) =
+        descriptor(product).ok_or("No Debian package is declared for this product.")?;
+    match available(product, &package.version, release, &RealSystem) {
         Some(Upgrade::Apt(version)) if approved_release.is_none() => {
-            install(Path::new(&format!("{PACKAGE}={version}")))
+            install(Path::new(&format!("{}={version}", debian.package)))
         }
         Some(Upgrade::Github(version)) if approved_release == Some(version.as_str()) => {
             apt_release::install(
+                product,
                 release.ok_or("The selected release is no longer available.")?,
                 &package.version,
                 cancel,
             )
         }
         Some(_) => Err("The update source or version changed. Refresh and try again.".into()),
-        None => Err("No Yog IDLE update is available.".into()),
+        None => Err("No product update is available.".into()),
     }
 }
 

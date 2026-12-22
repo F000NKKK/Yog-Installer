@@ -122,6 +122,6 @@ describe("language parity", () => {
     expect(installerError("/home/user/bin/tool did not report the expected toolkit 2.0.0")).toBe("Файл /home/user/bin/tool не сообщил ожидаемую версию toolkit 2.0.0.");
 
     setLocale("en");
-    expect(installerError("No Yog IDLE update is available.")).toBe("No Yog IDLE update is available.");
+    expect(installerError("No product update is available.")).toBe("No product update is available.");
   });
 });

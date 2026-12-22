@@ -39,7 +39,7 @@ pub fn products(
     installed: &[Found],
     latest: &BTreeMap<String, Release>,
     system: &dyn System,
-    apt_release: Option<&Release>,
+    apt_releases: &BTreeMap<String, Release>,
 ) -> Vec<ProductView> {
     catalog
         .products
@@ -48,9 +48,10 @@ pub fn products(
             let have = installed.iter().find(|f| f.id == p.id);
             let newest = latest.get(&p.id);
             let item = install::Item::Product(p);
-            let external = have.filter(|f| p.id == apt::IDLE && !f.managed);
+            let external = have.filter(|f| apt::declared(p) && !f.managed);
+            let apt_release = apt_releases.get(&p.id);
             let (latest, update_available, apt_from_github) = if let Some(record) = external {
-                match apt::available(&record.version, apt_release, system) {
+                match apt::available(p, &record.version, apt_release, system) {
                     Some(apt::Upgrade::Apt(version)) => (Some(version), true, false),
                     Some(apt::Upgrade::Github(version)) => (Some(version), true, true),
                     None => (None, false, false),
@@ -211,7 +212,13 @@ mod tests {
         for c in &catalog.components {
             assert!(latest.contains_key(&c.id), "{} has no release", c.id);
         }
-        let idle = &products(&catalog, &[], &latest, &crate::detect::RealSystem, None)[0];
+        let idle = &products(
+            &catalog,
+            &[],
+            &latest,
+            &crate::detect::RealSystem,
+            &BTreeMap::new(),
+        )[0];
         assert!(idle.latest.is_some() && idle.size.is_some(), "{idle:?}");
     }
 }

@@ -30,6 +30,12 @@ asset. Until a repository's next release carries that asset, an immutable
 source commit and path provide its bootstrap fragment. IDLE owns the editor
 and workloads; the loader repository owns its development components.
 
+System-owned Debian installations use package name, executable and verified
+release asset identity supplied by the owning product, rather than a built-in
+editor ID. APT selection, installed-state discovery and the update command
+all use that product descriptor; separate products cannot claim the same
+Debian package identity.
+
 The installer combines all fragments and checks unique identifiers,
 dependency references and cycles before atomically updating its last-known-good
 resolved catalog. A failed refresh never substitutes a partial graph; an

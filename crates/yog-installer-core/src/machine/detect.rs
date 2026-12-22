@@ -86,11 +86,12 @@ pub fn installed(catalog: &Catalog, managed: &Components, system: &dyn System) -
             managed: true,
         })
         .collect();
-    if catalog.product(super::apt::IDLE).is_some()
-        && !out.iter().any(|f| f.id == super::apt::IDLE)
-        && let Some(idle) = super::apt::installed(system)
-    {
-        out.push(idle);
+    for product in &catalog.products {
+        if !out.iter().any(|f| f.id == product.id)
+            && let Some(found) = super::apt::installed(product, system)
+        {
+            out.push(found);
+        }
     }
     for c in &catalog.components {
         if matches!(
@@ -641,13 +642,15 @@ mod tests {
                 format!("{status}\t2.5.0\n"),
             );
             let installed = installed(&catalog, &Components::default(), &sys);
-            let idle = installed.iter().find(|f| f.id == super::super::apt::IDLE);
-            let cards =
-                crate::overview::products(&catalog, &installed, &Default::default(), &sys, None);
-            let card = cards
-                .iter()
-                .find(|p| p.id == super::super::apt::IDLE)
-                .unwrap();
+            let idle = installed.iter().find(|f| f.id == "yog.idle");
+            let cards = crate::overview::products(
+                &catalog,
+                &installed,
+                &Default::default(),
+                &sys,
+                &Default::default(),
+            );
+            let card = cards.iter().find(|p| p.id == "yog.idle").unwrap();
             assert_eq!(card.apt_managed, status == "installed");
             assert!(!card.update_available);
             if status == "installed" {
@@ -662,20 +665,54 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn apt_discovery_reads_identity_from_an_unrelated_catalog_product() {
+        let mut catalog = Catalog::test_catalog();
+        let product = &mut catalog.products[0];
+        product.id = "other.product".into();
+        product.program = "custom-editor".into();
+        if let Source::Github {
+            system: Some(system),
+            ..
+        } = &mut product.source
+        {
+            system
+                .assets
+                .insert(yog_ids::platform::host_tag(), "_amd64.deb".into());
+            system.debian.as_mut().unwrap().package = "custom-editor".into();
+        }
+        let mut sys = Fake::default();
+        sys.runs.insert(
+            "dpkg-query --show -f=${db:Status-Status}\t${Version}\n custom-editor".into(),
+            "installed\t3.4.0\n".into(),
+        );
+        let installed = installed(&catalog, &Components::default(), &sys);
+        assert!(installed.iter().any(|f| f.id == "other.product"
+            && f.version == "3.4.0"
+            && f.path.as_deref() == Some(Path::new("/usr/bin/custom-editor"))));
+        assert!(!installed.iter().any(|f| f.id == "yog.idle"));
+    }
+
     #[test]
     fn apt_candidate_uses_the_package_managers_ordering() {
+        let catalog = Catalog::test_catalog();
+        let product = catalog.product("yog.idle").unwrap();
         let mut sys = Fake::default();
         sys.runs.insert(
             "apt-cache --no-all-versions show yog-idle".into(),
             "Package: yog-idle\nVersion: 1:2.5.0-2\n".into(),
         );
-        assert_eq!(super::super::apt::candidate("1:2.5.0-1", &sys), None);
+        assert_eq!(
+            super::super::apt::candidate(product, "1:2.5.0-1", &sys),
+            None
+        );
         sys.runs.insert(
             "dpkg --compare-versions 1:2.5.0-2 gt 1:2.5.0-1".into(),
             String::new(),
         );
         assert_eq!(
-            super::super::apt::candidate("1:2.5.0-1", &sys).as_deref(),
+            super::super::apt::candidate(product, "1:2.5.0-1", &sys).as_deref(),
             Some("1:2.5.0-2")
         );
     }
@@ -683,6 +720,18 @@ mod tests {
     fn prefers_apt_and_only_falls_back_to_a_newer_verified_release() {
         use crate::machine::apt::{Upgrade, available};
         use crate::sources::releases::{Asset, Release};
+        let catalog = Catalog::test_catalog();
+        let mut product = catalog.product("yog.idle").unwrap().clone();
+        if let Source::Github {
+            system: Some(system),
+            ..
+        } = &mut product.source
+        {
+            system
+                .assets
+                .insert(yog_ids::platform::host_tag(), "_amd64.deb".into());
+        }
+        let product = &product;
 
         let mut sys = Fake::default();
         let release = Release {
@@ -702,9 +751,9 @@ mod tests {
             "dpkg --compare-versions 2.6.1 gt 2.5.0".into(),
             String::new(),
         );
-        assert!(available("2.6.1", Some(&release), &sys).is_none());
+        assert!(available(product, "2.6.1", Some(&release), &sys).is_none());
         assert!(
-            matches!(available("2.5.0", Some(&release), &sys), Some(Upgrade::Github(v)) if v == "2.6.1")
+            matches!(available(product, "2.5.0", Some(&release), &sys), Some(Upgrade::Github(v)) if v == "2.6.1")
         );
         sys.runs.insert(
             "apt-cache --no-all-versions show yog-idle".into(),
@@ -715,7 +764,7 @@ mod tests {
             String::new(),
         );
         assert!(
-            matches!(available("2.5.0", Some(&release), &sys), Some(Upgrade::Apt(v)) if v == "2.5.1-1")
+            matches!(available(product, "2.5.0", Some(&release), &sys), Some(Upgrade::Apt(v)) if v == "2.5.1-1")
         );
     }
 }

@@ -22,7 +22,7 @@ const APPIMAGE_EXT: &str = "AppImage";
 const DITTO: &str = "ditto";
 /// What the desktop entry says it is.
 const COMMENT: &str =
-    "Installs and updates Yog IDLE, the Yog CLI, the loader SDK, JDKs and the Rust toolchain.";
+    "Installs and updates products, development tools and SDKs from their catalogs.";
 
 /// Where the running Installer is now.
 pub enum Placed {

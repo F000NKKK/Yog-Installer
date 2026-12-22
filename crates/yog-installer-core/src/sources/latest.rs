@@ -30,8 +30,8 @@ pub struct News {
 pub struct Latest {
     /// Id → its newest release.
     pub newest: BTreeMap<String, Release>,
-    /// Stable official Debian fallback for an APT-owned Yog IDLE.
-    pub apt_release: Option<Release>,
+    /// Stable official Debian fallback per APT-owned product.
+    pub apt_releases: BTreeMap<String, Release>,
     /// Newest first.
     pub news: Vec<News>,
     /// What couldn't be asked.
@@ -63,10 +63,10 @@ pub fn fetch(catalog: &Catalog) -> Latest {
     for job in jobs {
         match job.join() {
             Ok((id, name, Ok(list), source)) => {
-                if id == apt::IDLE
-                    && matches!(&source, Source::Github { repo, .. } if repo == "F000NKKK/Yog-IDLE")
+                if let Some(product) = catalog.product(&id)
+                    && let Some(release) = apt::newest_release(product, &list)
                 {
-                    out.apt_release = apt::newest_release(&list);
+                    out.apt_releases.insert(id.clone(), release);
                 }
                 if matches!(source, Source::Github { .. } | Source::Git { .. }) {
                     out.news
