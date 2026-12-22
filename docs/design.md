@@ -73,14 +73,16 @@ channels and independently versioned development components. Product cards
 follow the newest eligible release in their declared channel; they do not
 offer arbitrary older editor builds. Stable and Nightly have separate
 identities and update policies; older development SDK and toolchain versions
-are independently selectable. A product's manifest, not Installer
+are independently selectable. Release history is paginated before filtering
+by delivery channel, so frequent Nightly releases cannot hide Stable or
+previously installed versions needed for repair. A product's manifest, not Installer
 code, specifies its components and package identities.
 
-The executable identity and per-component Rust dependency resolution above
-are the first part of this transition. Catalog distribution, development-component version selection,
-instance storage/launchers, migration and shared-component ownership,
-and release-channel publication still need implementation and end-to-end
-verification before 2.0.0.
+Repository-owned catalog distribution, executable identity and per-component
+Rust dependency resolution are implemented. Development-component version
+selection, instance storage and launchers, migration, shared-component
+ownership, and channel-specific packaging and publication still need
+implementation and end-to-end verification before 2.0.0.
 
 ## Compatibility
 

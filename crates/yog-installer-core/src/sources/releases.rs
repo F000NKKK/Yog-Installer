@@ -3,8 +3,8 @@
 use crate::sources::catalog::Source;
 use serde::{Deserialize, Serialize};
 
-/// Releases looked at in a GitHub repo (its newest).
-const GITHUB_PAGE: usize = 30;
+/// GitHub returns at most 100 releases per page.
+const GITHUB_PAGE: usize = 100;
 /// A GitHub release asset's digest starts so.
 const SHA256_PREFIX: &str = "sha256:";
 /// The source archive of a `git` release, as an asset.
@@ -115,8 +115,12 @@ struct GhAsset {
 
 /// A repo's published releases (`source`: with the tag's source archive).
 fn github(repo: &str, source: bool) -> Result<Vec<Release>, String> {
-    let url = format!("https://api.github.com/repos/{repo}/releases?per_page={GITHUB_PAGE}");
-    let list: Vec<GhRelease> = crate::sources::http::get_json(&url)?;
+    let list = github_pages(|page| {
+        let url = format!(
+            "https://api.github.com/repos/{repo}/releases?per_page={GITHUB_PAGE}&page={page}"
+        );
+        crate::sources::http::get_json(&url)
+    })?;
     // Pre-releases too: a beta is how a version reaches its testers (its
     // title says what it is).
     Ok(list
@@ -153,6 +157,29 @@ fn github(repo: &str, source: bool) -> Result<Vec<Release>, String> {
             }
         })
         .collect())
+}
+
+/// Read the entire release history before filtering by channel. A long
+/// Nightly history must not hide Stable packages or installed-version repairs.
+fn github_pages(
+    mut fetch: impl FnMut(usize) -> Result<Vec<GhRelease>, String>,
+) -> Result<Vec<GhRelease>, String> {
+    let mut releases = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for page in 1.. {
+        let items = fetch(page)?;
+        let last = items.len() < GITHUB_PAGE;
+        for release in items {
+            if !seen.insert(release.tag_name.clone()) {
+                return Err("GitHub release listing changed during pagination; retry".into());
+            }
+            releases.push(release);
+        }
+        if last {
+            return Ok(releases);
+        }
+    }
+    Err("GitHub release pagination exhausted".into())
 }
 
 #[derive(Deserialize)]
@@ -287,6 +314,64 @@ mod tests {
             assert_eq!(stable.accepts(version, preview), stable_expected);
             assert_eq!(nightly.accepts(version, preview), nightly_expected);
         }
+    }
+
+    fn github_release(tag: String, prerelease: bool) -> super::GhRelease {
+        super::GhRelease {
+            tag_name: tag,
+            name: None,
+            published_at: None,
+            html_url: String::new(),
+            tarball_url: None,
+            draft: false,
+            prerelease,
+            assets: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn stable_history_survives_more_than_a_page_of_nightly_builds() {
+        use crate::sources::catalog::ReleaseChannel;
+        let mut pages = Vec::new();
+        let list = super::github_pages(|page| {
+            pages.push(page);
+            Ok(match page {
+                1 => (0..super::GITHUB_PAGE)
+                    .map(|n| github_release(format!("nightly-{n}"), true))
+                    .collect(),
+                2 => vec![github_release("v2.8.0".into(), false)],
+                _ => panic!("unexpected third page"),
+            })
+        })
+        .unwrap();
+        assert_eq!(pages, [1, 2]);
+        let stable = ReleaseChannel::Stable;
+        let stable_tags: Vec<_> = list
+            .iter()
+            .filter(|r| stable.accepts(r.tag_name.trim_start_matches('v'), r.prerelease))
+            .map(|r| r.tag_name.as_str())
+            .collect();
+        assert_eq!(stable_tags, ["v2.8.0"]);
+    }
+
+    #[test]
+    fn pagination_does_not_accept_a_changed_or_partial_history() {
+        let repeated = super::github_pages(|_| {
+            Ok((0..super::GITHUB_PAGE)
+                .map(|n| github_release(format!("nightly-{n}"), true))
+                .collect())
+        });
+        assert!(repeated.is_err());
+        let failed = super::github_pages(|page| {
+            if page == 1 {
+                Ok((0..super::GITHUB_PAGE)
+                    .map(|n| github_release(format!("nightly-{n}"), true))
+                    .collect())
+            } else {
+                Err("network unavailable".into())
+            }
+        });
+        assert_eq!(failed.err().as_deref(), Some("network unavailable"));
     }
 
     #[test]
