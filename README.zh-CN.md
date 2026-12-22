@@ -19,7 +19,7 @@
 
 ---
 
-[1.8.0 发布说明](docs/zh-CN/releases/1.8.0.md)介绍了更新后的 Rust 工具链检测和 Substrate Platform 0.5.2。
+[1.8.1 发布说明](docs/zh-CN/releases/1.8.1.md)介绍了 Yog CLI 0.59.0、Rust 语言组件的实际可用性检查和 Substrate Platform 0.6.0。
 
 ## 快速开始
 

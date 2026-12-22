@@ -19,7 +19,7 @@
 
 ---
 
-В [заметках о версии 1.8.0](docs/ru/releases/1.8.0.md) описаны обновлённое определение Rust toolchain и Substrate Platform 0.5.2.
+В [заметках о версии 1.8.1](docs/ru/releases/1.8.1.md) описаны Yog CLI 0.59.0, проверка работоспособности языковых компонентов Rust и Substrate Platform 0.6.0.
 
 ## Быстрый старт
 

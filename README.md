@@ -19,7 +19,7 @@
 
 ---
 
-See the [1.8.0 release notes](docs/releases/1.8.0.md) for updated Rust toolchain detection and Substrate Platform 0.5.2.
+See the [1.8.1 release notes](docs/releases/1.8.1.md) for Yog CLI 0.59.0, runtime checks of Rust language components and Substrate Platform 0.6.0.
 
 ## Quick start
 

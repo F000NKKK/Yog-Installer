@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.1]
+
+- Require Yog CLI 0.59.0 and publish catalog revision 6.
+- Probe actual rust-analyzer and rust-src readiness.
+- Use Substrate Platform 0.6.0 and patched serde_json 1.0.157.
+
+[Release notes](docs/releases/1.8.1.md).
+
 ## [1.8.0]
 
 - Install Rust language intelligence and standard library sources as independent components of the required Rust 1.100.0 toolchain.
