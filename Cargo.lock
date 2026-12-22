@@ -3299,9 +3299,9 @@ dependencies = [
 
 [[package]]
 name = "substrate-host-contract"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10b29ec72f36deeafb7cb70cf4823eb15dd7008304625f57549e1174bf1815f5"
+checksum = "1f918520b2b20300b6650eba721e2c4590bbe31fe08036e6802306a95d812e36"
 dependencies = [
  "substrate-message",
  "substrate-process",
@@ -3695,9 +3695,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-substrate"
-version = "0.3.2"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84f22bd4cbaff0d3ad2b6b58c9aee68b472c804b659b87fd0cd28db3f0ae735a"
+checksum = "93395db309084b0673870ea3053c333b93dc8f175e24d9f89ec74f5826deeb72"
 dependencies = [
  "serde",
  "substrate-host-contract",
