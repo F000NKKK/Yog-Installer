@@ -6,6 +6,8 @@ import { RU, registerTranslations } from "substrate-platform-ui";
  * catalog's names and descriptions are translated here too, by their English.
  */
 export const ru = {
+  "Yog IDLE Nightly": "Yog IDLE Nightly",
+  "Experimental builds of the editor, launcher and debugger for Yog mods.": "Экспериментальные сборки редактора, средства запуска и отладчика модов Yog.",
   "Yog IDLE": "Yog IDLE",
   "Yog Installer": "Yog Installer",
   Notifications: "Уведомления",

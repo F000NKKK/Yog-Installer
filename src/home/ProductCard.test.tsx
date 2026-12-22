@@ -8,7 +8,7 @@ vi.mock("substrate-platform-ui", async (importOriginal) => {
   const { createElement } = await import("react");
   return {
     ...actual,
-    Button: ({ children }: { children: React.ReactNode }) => createElement("button", null, children),
+    Button: ({ children, disabled }: { children: React.ReactNode; disabled?: boolean }) => createElement("button", { disabled }, children),
     ContextMenu: () => null,
     Icon: () => null,
     useContextMenu: () => ({ target: null, openAtAnchor: vi.fn(), close: vi.fn() }),
@@ -46,5 +46,20 @@ describe("system Yog IDLE", () => {
     expect(card("2.5.1-1")).toContain(">Update</button>");
     expect(card(null, false)).toContain(">More");
     expect(card("2.6.1", true, true)).toContain(">Update from GitHub</button>");
+  });
+});
+
+
+describe("unpublished delivery channels", () => {
+  it("does not offer installation until the channel has a compatible release", () => {
+    const product: Product = {
+      id: "custom.preview", name: "Custom Preview", description: "IDE",
+      installed: null, latest: null, updateAvailable: false,
+      aptManaged: false, aptFromGithub: false, notesUrl: null, program: null, size: null, icon: null,
+    };
+    const render = (p: Product) => renderToStaticMarkup(<ProductCard product={p} op={null} busy={false} actions={actions} />);
+    expect(render(product)).toContain('<button disabled="">Install</button>');
+    expect(render(product)).toContain("No compatible product release is available.");
+    expect(render({ ...product, latest: "nightly-20261223-031020" })).toContain('<button>Install</button>');
   });
 });

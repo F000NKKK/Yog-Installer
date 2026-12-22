@@ -2,6 +2,8 @@ import { ZH, registerTranslations } from "substrate-platform-ui";
 import type { ru } from "./ru";
 
 export const zh = {
+  "Yog IDLE Nightly": "Yog IDLE Nightly",
+  "Experimental builds of the editor, launcher and debugger for Yog mods.": "用于编辑、启动和调试 Yog 模组的实验构建。",
   "Yog IDLE": "Yog IDLE",
   "Yog Installer": "Yog 安装程序",
   "Notifications": "通知",

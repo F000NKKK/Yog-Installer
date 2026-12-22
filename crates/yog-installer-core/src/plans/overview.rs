@@ -196,6 +196,48 @@ mod tests {
         assert_eq!(cli.required_version.as_deref(), required);
     }
 
+    #[test]
+    fn the_editor_channels_have_independent_installation_state() {
+        let catalog = Catalog::test_catalog();
+        let normal = catalog.product("yog.idle").unwrap();
+        let preview = catalog.product("yog.idle.nightly").unwrap();
+        assert_ne!(normal.program, preview.program);
+        assert_eq!(normal.workloads, preview.workloads);
+        let crate::sources::catalog::Source::Github {
+            channel: Some(policy),
+            ..
+        } = &preview.source
+        else {
+            panic!("missing preview channel");
+        };
+        assert!(!policy.accepts("2.8.0", false));
+        assert!(policy.accepts("nightly-20261223-031020", true));
+        let installed = [Found {
+            id: normal.id.clone(),
+            version: "2.8.0".into(),
+            path: None,
+            managed: true,
+        }];
+        let cards = products(
+            &catalog,
+            &installed,
+            &BTreeMap::new(),
+            &crate::detect::RealSystem,
+            &BTreeMap::new(),
+        );
+        assert_eq!(
+            cards
+                .iter()
+                .find(|p| p.id == normal.id)
+                .unwrap()
+                .installed
+                .as_deref(),
+            Some("2.8.0")
+        );
+        let preview_card = cards.iter().find(|p| p.id == preview.id).unwrap();
+        assert!(preview_card.installed.is_none() && preview_card.latest.is_none());
+    }
+
     /// Asks every source of the built-in catalog (network: `cargo test -- --ignored`).
     #[test]
     #[ignore]
