@@ -15,6 +15,10 @@ pub struct Selection {
     pub unchecked: BTreeSet<String>,
     /// A workload's optional components checked, and individual components.
     pub checked: BTreeSet<String>,
+    /// Independently selected archive versions, per component.
+    #[serde(default)]
+    #[data(default)]
+    pub versions: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Selection {
@@ -139,6 +143,17 @@ pub enum Change {
 }
 
 impl Change {
+    pub fn version(&self) -> &str {
+        match self {
+            Change::Install { version, .. } | Change::Remove { version, .. } => version,
+            Change::Update { to, .. } => to,
+        }
+    }
+
+    pub fn key(&self) -> (String, String) {
+        (self.id().to_string(), self.version().to_string())
+    }
+
     pub fn id(&self) -> &str {
         match self {
             Change::Install { id, .. } | Change::Update { id, .. } | Change::Remove { id, .. } => {
@@ -218,7 +233,7 @@ fn requires_upgrade(catalog: &Catalog, id: &str, found: &Found, to: &str) -> boo
 }
 
 /// `ids` with every component after the ones it requires.
-fn in_order(catalog: &Catalog, ids: &BTreeSet<String>) -> Vec<String> {
+pub(crate) fn in_order(catalog: &Catalog, ids: &BTreeSet<String>) -> Vec<String> {
     fn visit(catalog: &Catalog, id: &str, ids: &BTreeSet<String>, out: &mut Vec<String>) {
         if out.iter().any(|o| o == id) || !ids.contains(id) {
             return;
@@ -251,6 +266,29 @@ mod tests {
             path: None,
             managed,
         }
+    }
+
+    #[test]
+    fn selections_saved_before_version_pins_can_still_be_read() {
+        #[derive(yog_data::Schema)]
+        struct LegacySelection {
+            workloads: BTreeSet<String>,
+            unchecked: BTreeSet<String>,
+            checked: BTreeSet<String>,
+        }
+        let old = LegacySelection {
+            workloads: BTreeSet::new(),
+            unchecked: BTreeSet::new(),
+            checked: ["yog.sdk.loader".into()].into(),
+        };
+        let decoded: Selection = yog_data::read_bytes(&yog_data::to_bytes(&old)).unwrap();
+        assert_eq!(decoded.checked, old.checked);
+        assert!(decoded.versions.is_empty());
+        let from_toml: Selection =
+            toml::from_str("workloads = []\nunchecked = []\nchecked = [\"yog.sdk.loader\"]\n")
+                .unwrap();
+        assert_eq!(from_toml.checked, old.checked);
+        assert!(from_toml.versions.is_empty());
     }
 
     #[test]

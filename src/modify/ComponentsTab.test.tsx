@@ -1,0 +1,30 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import type { Component } from "../api";
+import { ComponentsTab } from "./ComponentsTab";
+
+vi.mock("substrate-platform-ui", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("substrate-platform-ui")>();
+  return { ...actual, SearchField: () => null, useT: () => (key: string) => key };
+});
+
+const component: Component = {
+  id: "custom.sdk", name: "Custom SDK", description: "Development kit", group: "sdk",
+  installed: "1.0.0", latest: "2.0.0", managed: true, requiredVersion: null, size: null,
+  versions: [
+    { version: "2.0.0", installed: false, published: true },
+    { version: "1.0.0", installed: true, published: true },
+  ],
+};
+
+describe("independently versioned components", () => {
+  it("shows both installed and published versions, including multiple selections", () => {
+    const html = renderToStaticMarkup(<ComponentsTab components={[component]} groups={[{ id: "sdk", name: "SDKs" }]}
+      reasons={{ [component.id]: { kind: "chosen" } }} onSet={() => {}}
+      versions={{ [component.id]: ["1.0.0", "2.0.0"] }} onSetVersion={() => {}} />);
+    expect(html).toContain('aria-label="Component versions"');
+    expect(html).toContain("2.0.0");
+    expect(html).toContain("1.0.0");
+    expect(html.match(/checked=""/g)).toHaveLength(3);
+  });
+});

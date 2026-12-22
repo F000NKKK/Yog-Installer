@@ -79,6 +79,15 @@ pub fn products(
         .collect()
 }
 
+/// One selectable or already installed development archive instance.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionView {
+    pub version: String,
+    pub installed: bool,
+    pub published: bool,
+}
+
 /// A component's line in the Modify window.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,12 +103,14 @@ pub struct ComponentView {
     /// A compatibility floor the installed version does not meet, if any.
     pub required_version: Option<String>,
     pub size: Option<u64>,
+    pub versions: Vec<VersionView>,
 }
 
 pub fn components(
     catalog: &Catalog,
     installed: &[Found],
     latest: &BTreeMap<String, Release>,
+    parallel: &BTreeMap<String, Vec<Release>>,
 ) -> Vec<ComponentView> {
     catalog
         .components
@@ -119,6 +130,11 @@ pub fn components(
                 name: c.name.clone(),
                 description: c.description.clone(),
                 group: c.group.clone(),
+                versions: if c.parallel_versions {
+                    version_views(&c.id, installed, parallel)
+                } else {
+                    Vec::new()
+                },
                 installed: have.map(|f| f.version.clone()),
                 managed: have.is_some_and(|f| f.managed),
                 latest: newest.map(|r| r.version.clone()),
@@ -139,6 +155,30 @@ pub fn components(
         .collect()
 }
 
+fn version_views(
+    id: &str,
+    installed: &[Found],
+    parallel: &BTreeMap<String, Vec<Release>>,
+) -> Vec<VersionView> {
+    let mut versions: BTreeMap<String, (bool, bool)> = BTreeMap::new();
+    for found in installed.iter().filter(|f| f.id == id) {
+        versions.entry(found.version.clone()).or_default().0 = true;
+    }
+    for release in parallel.get(id).into_iter().flatten() {
+        versions.entry(release.version.clone()).or_default().1 = true;
+    }
+    let mut out: Vec<_> = versions
+        .into_iter()
+        .map(|(version, (installed, published))| VersionView {
+            version,
+            installed,
+            published,
+        })
+        .collect();
+    out.sort_by(|a, b| crate::plans::compat::compare(&b.version, &a.version));
+    out
+}
+
 /// What the plan's releases need of each other that the outcome won't have:
 /// each release's `yog-release.json`, against the versions there'll be.
 pub fn conflicts(
@@ -150,10 +190,10 @@ pub fn conflicts(
     let chosen: Vec<(String, String, Needs)> = plan
         .releases
         .iter()
-        .filter(|(id, _)| {
-            crate::plans::engine::item(catalog, id).is_some() && versions.contains_key(*id)
+        .filter(|((id, _), _)| {
+            crate::plans::engine::item(catalog, id).is_some() && versions.contains_key(id)
         })
-        .filter_map(|(id, r)| {
+        .filter_map(|((id, _), r)| {
             let manifest = r.asset(RELEASE_MANIFEST)?;
             let needs: Needs = crate::sources::http::get_json(&manifest.url).ok()?;
             Some((id.clone(), r.version.clone(), needs))
@@ -216,7 +256,7 @@ mod tests {
             path: None,
             managed: false,
         }];
-        let views = components(&catalog, &have, &BTreeMap::new());
+        let views = components(&catalog, &have, &BTreeMap::new(), &BTreeMap::new());
         let cli = views.iter().find(|c| c.id == "yog.cli").unwrap();
         assert_eq!(cli.installed.as_deref(), Some("0.57.1"));
         let component = catalog.component("yog.cli").unwrap();

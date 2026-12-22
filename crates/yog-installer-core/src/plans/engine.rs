@@ -26,11 +26,17 @@ pub enum Mode {
 /// What to do: the changes, and the release each install or update takes.
 pub struct Plan {
     pub changes: Vec<Change>,
-    pub releases: BTreeMap<String, Release>,
+    pub releases: BTreeMap<(String, String), Release>,
     pub ownership: Option<OwnershipChange>,
 }
 
 impl Plan {
+    pub fn release(&self, change: &Change) -> Option<&Release> {
+        if matches!(change, Change::Remove { .. }) {
+            return None;
+        }
+        self.releases.get(&change.key())
+    }
     /// Bytes to download, as far as the releases say.
     pub fn download_size(&self, catalog: &Catalog) -> u64 {
         self.changes
@@ -40,7 +46,7 @@ impl Plan {
     }
 
     fn asset_size(&self, catalog: &Catalog, change: &Change) -> Option<u64> {
-        let release = self.releases.get(change.id())?;
+        let release = self.release(change)?;
         install::asset(&item(catalog, change.id())?, release).map(|a| a.size)
     }
 }
@@ -91,11 +97,11 @@ fn run(
     keep_downloads: bool,
     ctx: &Context,
 ) -> Result<(), String> {
-    let mut downloads: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let mut downloads: BTreeMap<(String, String), PathBuf> = BTreeMap::new();
     if mode == Mode::DownloadAllThenInstall {
         for change in &plan.changes {
             if let Some(path) = download(catalog, plan, change, ctx)? {
-                downloads.insert(change.id().to_string(), path);
+                downloads.insert(change.key(), path);
             }
         }
     }
@@ -110,15 +116,16 @@ fn run(
             index: i + 1,
             of: plan.changes.len(),
         };
-        let release = plan.releases.get(id);
+        let release = plan.release(change);
+        let key = change.key();
         // An archive, while it downloads: unpacked as the bytes arrive.
-        let streamed = match (mode, release, downloads.contains_key(id)) {
+        let streamed = match (mode, release, downloads.contains_key(&key)) {
             (Mode::InstallWhileDownloading, Some(release), false) => {
                 stream_in(&the, release, &installing, keep_downloads, ctx)?
             }
             _ => None,
         };
-        let download = match (&streamed, downloads.remove(id)) {
+        let download = match (&streamed, downloads.remove(&key)) {
             (Some(_), _) => None,
             (None, Some(path)) => Some(path),
             (None, None) => download(catalog, plan, change, ctx)?,
@@ -276,7 +283,7 @@ fn download(
         return Ok(None);
     };
     let id = change.id();
-    let Some(release) = plan.releases.get(id) else {
+    let Some(release) = plan.release(change) else {
         return Ok(None);
     };
     let Some(asset) = item(catalog, id).and_then(|i| install::asset(&i, release).cloned()) else {

@@ -89,7 +89,12 @@ Rust dependency resolution are implemented. Source and GitHub archive
 components may declare `parallel_versions = true`: newer versions install
 without removing the previous archive or its receipt. New source archives
 use independent component and version directories; existing receipt paths
-remain valid. Explicit version choices and per-version ownership follow. Development-component version
+remain valid. The Modify window lists published and installed archive versions separately;
+a selection can pin multiple versions from the verified release history.
+The plan keys downloads by component and version and only removes versions
+previously selected by that product and no longer selected by any other.
+Legacy selections without pins conservatively protect their installed versions.
+Runtime tool selection and isolated non-archive toolchains still need work. Development-component version
 selection, instance storage and launchers, migration, shared-component
 ownership, and channel-specific packaging and publication still need
 implementation and end-to-end verification before 2.0.0.

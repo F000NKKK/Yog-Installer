@@ -34,7 +34,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
 }) {
   const t = useT();
   const [page, setPage] = useState<Page>("workloads");
-  const { selection, plan, error, toggleWorkload, setComponent } = useModify(product.id);
+  const { selection, plan, error, toggleWorkload, setComponent, setVersion } = useModify(product.id);
   const installing = product.installed === null;
   const ids = snapshot.productWorkloads.find(([id]) => id === product.id)?.[1] ?? [];
   const workloads = snapshot.workloads.filter((w) => ids.includes(w.id));
@@ -78,7 +78,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
         <main className="yi-modify-page">
           {error != null && <p className="yi-op-error">{installerError(error)}</p>}
           {selection && page === "workloads" && <WorkloadsTab workloads={workloads} chosen={selection.workloads} onToggle={toggleWorkload} />}
-          {selection && page === "components" && <ComponentsTab components={snapshot.components} groups={snapshot.groups} reasons={reasons} onSet={setComponent} />}
+          {selection && page === "components" && <ComponentsTab components={snapshot.components} groups={snapshot.groups} reasons={reasons} onSet={setComponent} versions={selection.versions ?? {}} onSetVersion={setVersion} />}
           {page === "languages" && <LanguagePacksTab />}
           {page === "locations" && (
             <LocationsTab home={snapshot.home} cache={snapshot.cache} keepDownloads={settings.keepDownloads} onKeepDownloads={(keepDownloads) => onSettings({ ...settings, keepDownloads })} />

@@ -191,6 +191,10 @@ export const ru = {
   "GitHub release listing changed during pagination; retry": "Список выпусков GitHub изменился во время загрузки. Повторите попытку.",
   "GitHub release pagination exhausted": "Не удалось завершить постраничную загрузку выпусков GitHub.",
   "No compatible product release is available.": "Нет совместимого выпуска продукта.",
+  "Select at least one available component version.": "Выберите хотя бы одну доступную версию компонента.",
+  "Invalid component version.": "Некорректная версия компонента.",
+  "Selected component version is not available.": "Выбранная версия компонента недоступна.",
+  "Component versions": "Версии компонента",
   "cancelled": "Отменено.",
 } as const;
 

@@ -46,7 +46,16 @@ export function useModify(product: string) {
       return { ...s, checked: without(s.checked, id) };
     });
 
-  return { selection, plan, error, toggleWorkload, setComponent };
+  const setVersion = (id: string, version: string, on: boolean, defaultVersion: string | null) =>
+    setSelection((s) => {
+      if (!s) return s;
+      const previous = s.versions?.[id] ?? (defaultVersion ? [defaultVersion] : []);
+      const versions = on ? withId(previous, version) : without(previous, version);
+      if (versions.length === 0) return s;
+      return { ...s, versions: { ...s.versions, [id]: versions } };
+    });
+
+  return { selection, plan, error, toggleWorkload, setComponent, setVersion };
 }
 
 /** Whether a component in for `why` can be cleared by hand. */

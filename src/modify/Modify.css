@@ -110,6 +110,13 @@
   min-height: var(--sp-row-height);
 }
 
+.yi-component-versions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-space-xs);
+  padding: var(--sp-space-xs) 0 var(--sp-space-sm) calc(var(--sp-space-lg) * 2);
+}
+
 .yi-component-name {
   flex: 1;
 }

@@ -183,6 +183,10 @@ export const zh = {
   "GitHub release listing changed during pagination; retry": "GitHub 发行版列表在分页期间发生变化，请重试。",
   "GitHub release pagination exhausted": "无法完成 GitHub 发行版列表的分页加载。",
   "No compatible product release is available.": "没有兼容的产品发行版。",
+  "Select at least one available component version.": "请选择至少一个可用的组件版本。",
+  "Invalid component version.": "无效的组件版本。",
+  "Selected component version is not available.": "所选组件版本不可用。",
+  "Component versions": "组件版本",
   "cancelled": "已取消。"
 } satisfies Record<keyof typeof ru, string>;
 

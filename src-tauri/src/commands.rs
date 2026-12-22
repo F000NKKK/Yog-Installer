@@ -5,7 +5,7 @@ use crate::host::events;
 use crate::pending::{self, Pending};
 use crate::state::AppState;
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use substrate_lock::Locked;
 use tauri::{AppHandle, Emitter, State};
@@ -19,8 +19,9 @@ use yog_installer_core::overview::{self, ComponentView, ProductView};
 use yog_installer_core::ownership::{Ownership, OwnershipChange};
 use yog_installer_core::progress::{CANCELLED, Event};
 use yog_installer_core::releases;
-use yog_installer_core::selection::{self, Change, Selection, Why};
+use yog_installer_core::selection::{Change, Selection, Why};
 use yog_installer_core::selfupdate::{self, Then};
+use yog_installer_core::versioned::Planning;
 
 /// How far the Installer's own update has downloaded.
 #[derive(Clone, Serialize)]
@@ -99,7 +100,12 @@ pub async fn snapshot(
             home: state.home()?.root().display().to_string(),
             cache: state.home()?.cache_dir().display().to_string(),
             products: overview::products(&catalog, &installed, &latest, &RealSystem, &apt_releases),
-            components: overview::components(&catalog, &installed, &latest),
+            components: overview::components(
+                &catalog,
+                &installed,
+                &latest,
+                &state.parallel.locked(),
+            ),
             product_workloads: catalog
                 .products
                 .iter()
@@ -143,41 +149,14 @@ pub async fn selection_of(state: Shared<'_>, product: String) -> Result<Selectio
 
 /// What installing `selection` for `product` takes.
 fn plan_of(state: &AppState, product: &str, selection: &Selection) -> Result<Plan, String> {
-    let catalog = state.catalog();
-    let latest = state.latest();
-    let mut wanted: BTreeSet<String> = selection.components(&catalog);
-    wanted.insert(product.to_string());
-    let versions = latest
-        .iter()
-        .map(|(id, r)| (id.clone(), r.version.clone()))
-        .collect();
-    let installed = state.installed()?;
-    if catalog.product(product).is_none() {
-        return Err("Product is not in the catalog.".into());
+    Planning {
+        catalog: &state.catalog(),
+        installed: &state.installed()?,
+        newest: &state.latest(),
+        parallel: &state.parallel.locked(),
+        ownership: &Ownership::read(state.home()?)?,
     }
-    if !installed.iter().any(|f| f.id == product) && !latest.contains_key(product) {
-        return Err("No compatible product release is available.".into());
-    }
-    let ownership = Ownership::read(state.home()?)?;
-    let mut changes = selection::changes(&catalog, &wanted, &installed, &versions);
-    Ownership::protect(
-        &mut changes,
-        &ownership.removable(&catalog, product, &installed),
-    );
-    let releases = latest
-        .into_iter()
-        .filter(|(id, _)| changes.iter().any(|c| c.id() == id))
-        .collect();
-    Ok(Plan {
-        changes,
-        releases,
-        ownership: ownership
-            .needs_commit(product, selection)
-            .then(|| OwnershipChange {
-                product: product.to_string(),
-                selection: Some(selection.clone()),
-            }),
-    })
+    .build(product, selection)
 }
 
 #[tauri::command]
@@ -332,7 +311,7 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
             product.clone(),
             Plan {
                 changes,
-                releases: [(product, release)].into(),
+                releases: [((product, release.version.clone()), release)].into(),
                 ownership: None,
             },
             Mode::default(),

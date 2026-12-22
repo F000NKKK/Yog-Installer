@@ -19,6 +19,12 @@ export interface Product {
   icon: string | null;
 }
 
+export interface ComponentVersion {
+  version: string;
+  installed: boolean;
+  published: boolean;
+}
+
 /** `overview::ComponentView` — a component's line. */
 export interface Component {
   id: string;
@@ -29,6 +35,7 @@ export interface Component {
   managed: boolean;
   latest: string | null;
   requiredVersion: string | null;
+  versions: ComponentVersion[];
   size: number | null;
 }
 
@@ -85,6 +92,7 @@ export interface Selection {
   workloads: string[];
   unchecked: string[];
   checked: string[];
+  versions: Record<string, string[]>;
 }
 
 export type Change =

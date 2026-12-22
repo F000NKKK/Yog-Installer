@@ -66,6 +66,7 @@ pub fn carries(source: &Source, release: &Release) -> bool {
         Source::Github { .. } => source
             .asset_suffix()
             .is_some_and(|suffix| release.asset_ending(suffix).is_some()),
+        Source::Git { .. } => release.asset(SOURCE_ARCHIVE).is_some(),
         _ => true,
     }
 }

@@ -17,6 +17,7 @@ pub struct AppState {
     pub catalog: Mutex<Catalog>,
     /// Id → its newest release; empty until first asked.
     pub latest: Mutex<BTreeMap<String, Release>>,
+    pub parallel: Mutex<BTreeMap<String, Vec<Release>>>,
     pub apt_releases: Mutex<BTreeMap<String, Release>>,
     /// The latest releases of Yog's repos, newest first.
     pub news: Mutex<Vec<News>>,
@@ -43,6 +44,7 @@ impl AppState {
             notices: Mutex::new(Vec::new()),
             catalog: Mutex::new(catalog),
             latest: Mutex::new(BTreeMap::new()),
+            parallel: Mutex::new(BTreeMap::new()),
             apt_releases: Mutex::new(BTreeMap::new()),
             problems: Mutex::new(Vec::new()),
             running: Mutex::new(None),
@@ -77,6 +79,7 @@ impl AppState {
         latest.problems.extend(problem);
         *self.catalog.locked() = catalog;
         *self.latest.locked() = latest.newest;
+        *self.parallel.locked() = latest.parallel;
         *self.apt_releases.locked() = latest.apt_releases;
         *self.news.locked() = latest.news;
         *self.problems.locked() = latest.problems;

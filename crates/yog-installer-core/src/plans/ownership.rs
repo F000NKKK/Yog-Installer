@@ -35,10 +35,28 @@ impl Ownership {
     }
 
     pub fn selection(&self, catalog: &Catalog, product: &str, installed: &[Found]) -> Selection {
-        self.selections
+        let mut selection = self
+            .selections
             .get(product)
             .cloned()
-            .unwrap_or_else(|| Selection::of_installed(catalog, product, installed))
+            .unwrap_or_else(|| Selection::of_installed(catalog, product, installed));
+        // Legacy selections predate pins: conservatively claim every installed
+        // instance of a selected parallel component until the user chooses.
+        for id in selection.components(catalog) {
+            if catalog.component(&id).is_some_and(|c| c.parallel_versions)
+                && !selection.versions.contains_key(&id)
+            {
+                let versions: BTreeSet<_> = installed
+                    .iter()
+                    .filter(|f| f.id == id)
+                    .map(|f| f.version.clone())
+                    .collect();
+                if !versions.is_empty() {
+                    selection.versions.insert(id, versions);
+                }
+            }
+        }
+        selection
     }
 
     /// Components the selected product may give up: it must own them, and no
@@ -66,6 +84,37 @@ impl Ownership {
             own.retain(|id| !needed.contains(id));
         }
         own
+    }
+
+    /// Previously owned parallel instances not needed by any other product.
+    pub fn removable_instances(
+        &self,
+        catalog: &Catalog,
+        product: &str,
+        installed: &[Found],
+    ) -> BTreeSet<(String, String)> {
+        if !installed.iter().any(|f| f.id == product) {
+            return BTreeSet::new();
+        }
+        let own = self.selection(catalog, product, installed);
+        let mut instances: BTreeSet<_> = own
+            .versions
+            .into_iter()
+            .flat_map(|(id, versions)| versions.into_iter().map(move |v| (id.clone(), v)))
+            .collect();
+        for other in installed
+            .iter()
+            .filter(|f| f.id != product && catalog.product(&f.id).is_some())
+        {
+            let needed = self.selection(catalog, &other.id, installed);
+            instances.retain(|(id, version)| {
+                !needed
+                    .versions
+                    .get(id)
+                    .is_some_and(|versions| versions.contains(version))
+            });
+        }
+        instances
     }
 
     pub fn needs_commit(&self, product: &str, selection: &Selection) -> bool {
