@@ -268,7 +268,10 @@ fn rust_component_works(system: &dyn System, bin: &Path, toolchain: &str, compon
             .filter(|root| !root.trim().is_empty())
             .is_some_and(|root| {
                 system
-                    .read(&Path::new(root.trim()).join("lib/rustlib/src/rust/library/core/src/lib.rs"))
+                    .read(
+                        &Path::new(root.trim())
+                            .join("lib/rustlib/src/rust/library/core/src/lib.rs"),
+                    )
                     .is_some()
             }),
         _ => true,
@@ -479,7 +482,11 @@ mod tests {
             "/toolchain\n".into(),
         );
         let analyzer_only = installed(&catalog, &managed, &sys);
-        assert!(analyzer_only.iter().any(|f| f.id == "rust.analyzer" && f.managed));
+        assert!(
+            analyzer_only
+                .iter()
+                .any(|f| f.id == "rust.analyzer" && f.managed)
+        );
         assert!(!analyzer_only.iter().any(|f| f.id == "rust.src"));
         sys.files.insert(
             PathBuf::from("/toolchain").join("lib/rustlib/src/rust/library/core/src/lib.rs"),
