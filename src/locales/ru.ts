@@ -186,6 +186,8 @@ export const ru = {
   "this Installer isn't running from an .app": "Установщик запущен не из пакета .app.",
   "the .app has no folder": "Не найдена папка пакета .app.",
   "the update has no .app": "Обновление не содержит пакета .app.",
+  "GitHub release listing changed during pagination; retry": "Список выпусков GitHub изменился во время загрузки. Повторите попытку.",
+  "GitHub release pagination exhausted": "Не удалось завершить постраничную загрузку выпусков GitHub.",
   "cancelled": "Отменено.",
 } as const;
 

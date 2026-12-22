@@ -178,6 +178,8 @@ export const zh = {
   "this Installer isn't running from an .app": "安装程序不是从 .app 启动的。",
   "the .app has no folder": "找不到 .app 所在的文件夹。",
   "the update has no .app": "更新中不包含 .app。",
+  "GitHub release listing changed during pagination; retry": "GitHub 发行版列表在分页期间发生变化，请重试。",
+  "GitHub release pagination exhausted": "无法完成 GitHub 发行版列表的分页加载。",
   "cancelled": "已取消。"
 } satisfies Record<keyof typeof ru, string>;
 
