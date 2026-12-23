@@ -6,7 +6,7 @@ use crate::pending::{self, Pending};
 use crate::state::AppState;
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use substrate_lock::Locked;
 use tauri::{AppHandle, Emitter, State};
 use yog_installer_core::apt::{self, Upgrade};
@@ -17,6 +17,7 @@ use yog_installer_core::detect::{RealSystem, cargo_bin};
 use yog_installer_core::engine::{self, Mode, Plan};
 use yog_installer_core::install::Context;
 use yog_installer_core::latest::News;
+use yog_installer_core::operation::Operation;
 use yog_installer_core::overview::{self, ComponentView, ProductView};
 use yog_installer_core::ownership::{Ownership, OwnershipChange};
 use yog_installer_core::progress::{CANCELLED, Event};
@@ -120,7 +121,7 @@ pub async fn snapshot(
             groups: catalog.groups.clone(),
             workloads: catalog.workloads.clone(),
             installer_update,
-            pending: if state.running.locked().is_some() {
+            pending: if state.operations.running() {
                 None
             } else {
                 pending::read(state.home()?)
@@ -200,29 +201,38 @@ pub async fn plan(
     .await
 }
 
-/// Runs `plan` for `product` in the background, its progress as events.
-fn run(
-    app: AppHandle,
-    state: Arc<AppState>,
+struct RunRequest {
     product: String,
     prepared: PreparedPlan,
     mode: Mode,
     keep_downloads: bool,
     journal: Option<Pending>,
+}
+
+/// Runs the reserved plan in the background, its progress as events.
+fn run(
+    app: AppHandle,
+    state: &AppState,
+    operation: Operation,
+    request: RunRequest,
 ) -> Result<(), String> {
+    let RunRequest {
+        product,
+        prepared,
+        mode,
+        keep_downloads,
+        journal,
+    } = request;
     let PreparedPlan { channel, plan } = prepared;
     let home = state.home()?.clone();
-    let cancel = state.start()?;
-    if let Err(error) = engine::validate_plan(&channel.catalog, &plan, &home).and_then(|()| {
-        journal
-            .as_ref()
-            .map_or(Ok(()), |pending| pending::write(&home, pending))
-    }) {
-        state.finish();
-        return Err(error);
+    engine::validate_plan(&channel.catalog, &plan, &home)?;
+    operation.cancel().check()?;
+    if let Some(pending) = &journal {
+        pending::write(&home, pending)?;
     }
     std::thread::spawn(move || {
-        let sink = |event: Event| {
+        let finished = Mutex::new(None);
+        let emit = |event: Event| {
             let _ = app.emit(
                 events::PROGRESS,
                 Progress {
@@ -231,19 +241,30 @@ fn run(
                 },
             );
         };
+        // Finish is observable only once the journal and reservation are settled.
+        let sink = |event: Event| {
+            if matches!(event, Event::Finished { .. }) {
+                *finished.locked() = Some(event);
+            } else {
+                emit(event);
+            }
+        };
         let ctx = Context {
             home: &home,
-            cancel: &cancel,
+            cancel: operation.cancel(),
             sink: &sink,
             cargo_bin: cargo_bin(&RealSystem),
         };
-        // The outcome reaches the window as the `finished` event; the journal
-        // stays for a failure (to go on with), not for a success or a cancel.
+        // The journal stays for a failure; success or cancellation clears it.
         let outcome = engine::apply(&channel.catalog, &plan, mode, keep_downloads, &ctx);
         if journal.is_some() && outcome.as_ref().map_or_else(|e| e == CANCELLED, |_| true) {
             pending::clear(&home);
         }
-        state.finish();
+        drop(operation);
+        let event = finished.locked().take();
+        if let Some(event) = event {
+            emit(event);
+        }
     });
     Ok(())
 }
@@ -260,7 +281,8 @@ pub async fn apply(
 ) -> Result<(), String> {
     let state = Arc::clone(&state);
     blocking(move || {
-        let plan = plan_of(&state, &product, &selection)?;
+        let operation = state.operations.start()?;
+        let prepared = plan_of(&state, &product, &selection)?;
         let journal = Pending {
             product: product.clone(),
             selection,
@@ -269,12 +291,15 @@ pub async fn apply(
         };
         run(
             app,
-            state,
-            product,
-            plan,
-            mode,
-            keep_downloads,
-            Some(journal),
+            &state,
+            operation,
+            RunRequest {
+                product,
+                prepared,
+                mode,
+                keep_downloads,
+                journal: Some(journal),
+            },
         )
     })
     .await
@@ -285,16 +310,20 @@ pub async fn apply(
 pub async fn resume(app: AppHandle, state: Shared<'_>) -> Result<(), String> {
     let state = Arc::clone(&state);
     blocking(move || {
+        let operation = state.operations.start()?;
         let p = pending::read(state.home()?).ok_or("nothing to go on with")?;
-        let plan = plan_of(&state, &p.product, &p.selection)?;
+        let prepared = plan_of(&state, &p.product, &p.selection)?;
         run(
             app,
-            state,
-            p.product.clone(),
-            plan,
-            p.mode,
-            p.keep_downloads,
-            Some(p),
+            &state,
+            operation,
+            RunRequest {
+                product: p.product.clone(),
+                prepared,
+                mode: p.mode,
+                keep_downloads: p.keep_downloads,
+                journal: Some(p),
+            },
         )
     })
     .await
@@ -303,6 +332,7 @@ pub async fn resume(app: AppHandle, state: Shared<'_>) -> Result<(), String> {
 /// Forgets the install or modify that didn't end.
 #[tauri::command]
 pub fn forget_pending(state: Shared<'_>) -> Result<(), String> {
+    let _operation = state.operations.start()?;
     pending::clear(state.home()?);
     Ok(())
 }
@@ -312,6 +342,7 @@ pub fn forget_pending(state: Shared<'_>) -> Result<(), String> {
 pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Result<(), String> {
     let state = Arc::clone(&state);
     blocking(move || {
+        let operation = state.operations.start()?;
         let channel = state.channel();
         let catalog = &channel.catalog;
         let installed = state.installed(catalog)?;
@@ -352,12 +383,15 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
         );
         run(
             app,
-            state,
-            product,
-            PreparedPlan { channel, plan },
-            Mode::default(),
-            false,
-            None,
+            &state,
+            operation,
+            RunRequest {
+                product,
+                prepared: PreparedPlan { channel, plan },
+                mode: Mode::default(),
+                keep_downloads: false,
+                journal: None,
+            },
         )
     })
     .await
@@ -368,6 +402,7 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
 pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Result<(), String> {
     let state = Arc::clone(&state);
     blocking(move || {
+        let operation = state.operations.start()?;
         let channel = state.channel();
         let installed = state.installed(&channel.catalog)?;
         let found = installed
@@ -385,23 +420,26 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
         };
         run(
             app,
-            state,
-            product,
-            PreparedPlan {
-                channel,
-                plan: Plan {
-                    changes,
-                    releases: Default::default(),
-                    rust_toolchains: Default::default(),
-                    compiler_conflicts: Vec::new(),
-                    profile_versions: None,
-                    compatibility_releases: BTreeMap::new(),
-                    ownership: Some(ownership),
+            &state,
+            operation,
+            RunRequest {
+                product,
+                prepared: PreparedPlan {
+                    channel,
+                    plan: Plan {
+                        changes,
+                        releases: Default::default(),
+                        rust_toolchains: Default::default(),
+                        compiler_conflicts: Vec::new(),
+                        profile_versions: None,
+                        compatibility_releases: BTreeMap::new(),
+                        ownership: Some(ownership),
+                    },
                 },
+                mode: Mode::default(),
+                keep_downloads: false,
+                journal: None,
             },
-            Mode::default(),
-            false,
-            None,
         )
     })
     .await
@@ -424,10 +462,8 @@ pub async fn update_apt(
             }
             None => Upgrade::Apt(expected_version),
         };
-        let cancel = state.start()?;
-        let result = upgrade_apt(&state, &product_id, &expected, &cancel);
-        state.finish();
-        result
+        let operation = state.operations.start()?;
+        upgrade_apt(&state, &product_id, &expected, operation.cancel())
     })
     .await
 }
@@ -472,7 +508,7 @@ fn upgrade_apt(
 
 #[tauri::command]
 pub fn cancel(state: Shared<'_>) {
-    if let Some(c) = state.running.locked().as_ref() {
+    if let Some(c) = state.operations.control() {
         c.cancel();
     }
 }
@@ -480,7 +516,7 @@ pub fn cancel(state: Shared<'_>) {
 /// Pauses or resumes the running operation.
 #[tauri::command]
 pub fn pause(state: Shared<'_>, paused: bool) {
-    if let Some(c) = state.running.locked().as_ref() {
+    if let Some(c) = state.operations.control() {
         c.set_paused(paused);
     }
 }
@@ -509,19 +545,24 @@ pub async fn self_update(app: AppHandle, state: Shared<'_>) -> Result<(), String
     let state = Arc::clone(&state);
     let version = app.package_info().version.to_string();
     blocking(move || {
+        let operation = state.operations.start()?;
         let channel = state.channel();
         let catalog = &channel.catalog;
         let release = selfupdate::newer(&channel.latest.newest, &version)
             .ok_or("the Installer is up to date")?
             .clone();
-        let cancel = state.start()?;
         let progress = |done, total| {
             let _ = app.emit(events::SELF_UPDATE, Downloaded { done, total });
         };
         let then = state.home().and_then(|home| {
-            selfupdate::apply(catalog, &release, &home.cache_dir(), &cancel, &progress)
+            selfupdate::apply(
+                catalog,
+                &release,
+                &home.cache_dir(),
+                operation.cancel(),
+                &progress,
+            )
         });
-        state.finish();
         match then? {
             Then::Restart(program) => {
                 start(&program)?;

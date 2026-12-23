@@ -2,12 +2,11 @@
 //! newest releases last asked for, and the operation running (to cancel it).
 
 use std::sync::{Arc, Mutex};
-use substrate_lock::Locked;
 use yog_home::Home;
 use yog_installer_core::catalog::Catalog;
 use yog_installer_core::channel_state::{ChannelSnapshot, ChannelState};
 use yog_installer_core::detect::{self, Found, RealSystem};
-use yog_installer_core::progress::Cancel;
+use yog_installer_core::operation::OperationGate;
 
 pub struct AppState {
     /// Yog's home; why there's none (no home folder), shown by the window.
@@ -16,7 +15,7 @@ pub struct AppState {
     /// What went wrong once (at start), kept through refreshes.
     pub notices: Mutex<Vec<String>>,
     /// The operation running, if one is.
-    pub running: Mutex<Option<Cancel>>,
+    pub operations: OperationGate,
 }
 
 impl AppState {
@@ -32,7 +31,7 @@ impl AppState {
             home,
             notices: Mutex::new(Vec::new()),
             channel: ChannelState::new(catalog),
-            running: Mutex::new(None),
+            operations: OperationGate::default(),
         }
     }
 
@@ -63,20 +62,5 @@ impl AppState {
             ChannelSnapshot { catalog, latest }
         });
         Ok(())
-    }
-
-    /// Starts an operation, unless one is running; its cancel.
-    pub fn start(&self) -> Result<Cancel, String> {
-        let mut running = self.running.locked();
-        if running.is_some() {
-            return Err("Another operation is running.".into());
-        }
-        let cancel = Cancel::default();
-        *running = Some(cancel.clone());
-        Ok(cancel)
-    }
-
-    pub fn finish(&self) {
-        *self.running.locked() = None;
     }
 }
