@@ -27,6 +27,7 @@ export interface ComponentVersion {
   version: string;
   installed: boolean;
   published: boolean;
+  minimumRust?: string;
 }
 
 /** `overview::ComponentView` — a component's line. */

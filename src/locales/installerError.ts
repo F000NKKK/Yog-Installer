@@ -2,6 +2,8 @@ import { isBackendMessage, messageText, t } from "substrate-platform-ui";
 import { ru } from "./ru";
 
 const FORMATTED_ERRORS = [
+  [/^Cargo component (\S+) (\S+) requires Rust (\S+) or newer; selected Rust (\S+)\.$/, "{component} {version} requires Rust {minimum} or newer; selected Rust {selected}.", ["component", "version", "minimum", "selected"]],
+  [/^Cargo component (\S+) (\S+) has invalid Rust version metadata: (.+)\.$/, "{component} {version} has invalid Rust version metadata: {minimum}.", ["component", "version", "minimum"]],
   [/^Cargo did not install ([\s\S]+)$/, "Cargo did not install {path}", ["path"]],
   [/^([\s\S]+) did not report the expected ([^\r\n]+)$/, "{path} did not report the expected {version}", ["path", "version"]],
   [/^APT upgrade failed \(([^)]+)\):\s*([\s\S]*)$/, "APT upgrade failed ({status}): {details}", ["status", "details"]],

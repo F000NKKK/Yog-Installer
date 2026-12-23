@@ -53,6 +53,7 @@ impl Planning<'_> {
             changes: Vec::new(),
             releases: BTreeMap::new(),
             rust_toolchains: BTreeMap::new(),
+            compiler_conflicts: Vec::new(),
             ownership: None,
         };
         for id in selection::in_order(self.catalog, &wanted) {
@@ -83,36 +84,7 @@ impl Planning<'_> {
         );
         self.add_removals(product, &normal, &mut plan);
         self.order_removals(&mut plan);
-        for change in &plan.changes {
-            if matches!(change, Change::Remove { .. }) {
-                continue;
-            }
-            let Some(root) = self
-                .catalog
-                .rust_family_for(change.id())
-                .filter(|c| c.parallel_versions)
-            else {
-                continue;
-            };
-            if !self
-                .catalog
-                .component(change.id())
-                .is_some_and(|c| matches!(c.source, crate::sources::catalog::Source::Crate { .. }))
-            {
-                continue;
-            }
-            let version = normal
-                .versions
-                .get(&root.id)
-                .and_then(|versions| {
-                    versions
-                        .iter()
-                        .max_by(|a, b| crate::plans::compat::compare(a, b))
-                })
-                .ok_or("Select a Rust toolchain version first.")?;
-            plan.rust_toolchains
-                .insert(change.id().to_owned(), version.clone());
-        }
+        self.select_build_compilers(&normal, &mut plan)?;
         let external = Ownership::external_bindings(&normal, self.installed);
         if self.ownership.needs_commit(product, &normal)
             || self.ownership.external_changed(product, &external)
@@ -124,6 +96,64 @@ impl Planning<'_> {
             });
         }
         Ok(plan)
+    }
+
+    /// The chosen compiler is never borrowed from another product's profile.
+    /// Check the published MSRV of each release that Cargo must build.
+    fn select_build_compilers(&self, selection: &Selection, plan: &mut Plan) -> Result<(), String> {
+        for change in &plan.changes {
+            if matches!(change, Change::Remove { .. })
+                || !self.catalog.component(change.id()).is_some_and(|c| {
+                    matches!(c.source, crate::sources::catalog::Source::Crate { .. })
+                })
+            {
+                continue;
+            }
+            let Some(root) = self.catalog.rust_family_for(change.id()) else {
+                continue;
+            };
+            let version = if root.parallel_versions {
+                selection
+                    .versions
+                    .get(&root.id)
+                    .and_then(|versions| {
+                        versions
+                            .iter()
+                            .max_by(|a, b| crate::plans::compat::compare(a, b))
+                    })
+                    .map(String::as_str)
+                    .ok_or("Select a Rust toolchain version first.")?
+            } else {
+                let Some(version) = self.catalog.rust_toolchain_for(change.id()) else {
+                    continue;
+                };
+                version
+            };
+            if let Some(minimum) = plan.release(change).and_then(|r| r.rust_version.as_deref()) {
+                let required = rust_version(minimum).ok_or_else(|| {
+                    format!(
+                        "Cargo component {} {} has invalid Rust version metadata: {minimum}.",
+                        change.id(),
+                        change.version()
+                    )
+                })?;
+                if let Some(selected) = rust_version(version)
+                    && selected < required
+                {
+                    plan.compiler_conflicts
+                        .push(crate::plans::compat::Conflict {
+                            component: change.id().into(),
+                            version: change.version().into(),
+                            needs: root.id.clone(),
+                            requirement: format!(">={minimum}"),
+                            found: Some(version.into()),
+                        });
+                }
+            }
+            plan.rust_toolchains
+                .insert(change.id().to_owned(), version.into());
+        }
+        Ok(())
     }
 
     fn order_removals(&self, plan: &mut Plan) {
@@ -237,6 +267,14 @@ impl Planning<'_> {
     }
 }
 
+/// Cargo's rust-version may be written as major.minor or a full version.
+fn rust_version(value: &str) -> Option<semver::Version> {
+    let v = semver::Version::parse(value)
+        .or_else(|_| semver::Version::parse(&format!("{value}.0")))
+        .ok()?;
+    (v.pre.is_empty() && v.build.is_empty()).then_some(v)
+}
+
 fn valid_version(version: &str) -> bool {
     !version.is_empty()
         && version != "."
@@ -261,6 +299,7 @@ mod tests {
 
     fn release(version: &str) -> Release {
         Release {
+            rust_version: None,
             version: version.into(),
             assets: Vec::new(),
             prerelease: false,
@@ -392,6 +431,127 @@ mod tests {
             .supported_toolchains
             .push("--help".into());
         assert!(unsafe_channel.check().is_err());
+    }
+
+    #[test]
+    fn published_msrv_blocks_an_incompatible_profile_before_installing() {
+        let catalog = Catalog::parse(r#"
+[[group]]
+id = "dev"
+name = "Development"
+[[product]]
+id = "editor"
+name = "Editor"
+description = ""
+program = "editor"
+workloads = []
+source = { kind = "github", repo = "owner/editor", assets = {} }
+[[component]]
+id = "compiler"
+name = "Compiler"
+description = ""
+group = "dev"
+parallel_versions = true
+supported_toolchains = ["1.99.0"]
+source = { kind = "rustup", toolchain = "1.100.0" }
+[[component]]
+id = "tool"
+name = "Tool"
+description = ""
+group = "dev"
+requires = ["compiler"]
+parallel_versions = true
+source = { kind = "crate", name = "tool-crate", executable = { name = "tool", version_prefix = "tool " } }
+"#).unwrap();
+        let old = Release {
+            rust_version: Some("1.99".into()),
+            ..release("1.0.0")
+        };
+        let latest = Release {
+            rust_version: Some("1.100".into()),
+            ..release("2.0.0")
+        };
+        let installed = [found("editor", "1.0.0"), found("compiler", "1.100.0")];
+        let newest = [("tool".into(), latest.clone())].into();
+        let parallel = [
+            (
+                "compiler".into(),
+                vec![release("1.99.0"), release("1.100.0")],
+            ),
+            ("tool".into(), vec![old, latest]),
+        ]
+        .into();
+        let planning = Planning {
+            catalog: &catalog,
+            installed: &installed,
+            newest: &newest,
+            parallel: &parallel,
+            ownership: &Ownership::default(),
+        };
+        let mut selection = Selection {
+            checked: ["tool".into()].into(),
+            versions: [
+                ("compiler".into(), ["1.99.0".into()].into()),
+                ("tool".into(), ["2.0.0".into()].into()),
+            ]
+            .into(),
+            ..Default::default()
+        };
+        // A compiler installed for another channel does not satisfy this profile.
+        let incompatible = planning.build("editor", &selection).unwrap();
+        assert_eq!(incompatible.compiler_conflicts.len(), 1);
+        assert_eq!(incompatible.compiler_conflicts[0].requirement, ">=1.100");
+        assert_eq!(
+            incompatible.compiler_conflicts[0].found.as_deref(),
+            Some("1.99.0")
+        );
+        let temp = tempfile::tempdir().unwrap();
+        let home = yog_home::Home::at(temp.path().join("home"));
+        let cancel = crate::plans::progress::Cancel::default();
+        let sink = |_: crate::plans::progress::Event| {};
+        let ctx = crate::install::Context {
+            home: &home,
+            cancel: &cancel,
+            sink: &sink,
+            cargo_bin: temp.path().join("bin"),
+        };
+        let error = crate::plans::engine::apply(
+            &catalog,
+            &incompatible,
+            crate::plans::engine::Mode::default(),
+            false,
+            &ctx,
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            "Cargo component tool 2.0.0 requires Rust 1.100 or newer; selected Rust 1.99.0."
+        );
+        assert!(!home.components_file().exists());
+        selection
+            .versions
+            .insert("tool".into(), ["1.0.0".into()].into());
+        assert_eq!(
+            planning
+                .build("editor", &selection)
+                .unwrap()
+                .rust_toolchains["tool"],
+            "1.99.0"
+        );
+        selection
+            .versions
+            .insert("tool".into(), ["1.0.0".into(), "2.0.0".into()].into());
+        selection.versions.insert(
+            "compiler".into(),
+            ["1.99.0".into(), "1.100.0".into()].into(),
+        );
+        let approved = planning.build("editor", &selection).unwrap();
+        assert_eq!(approved.rust_toolchains["tool"], "1.100.0");
+        assert!(approved.compiler_conflicts.is_empty());
+        assert_eq!(
+            approved.changes.iter().filter(|c| c.id() == "tool").count(),
+            2
+        );
     }
 
     #[test]

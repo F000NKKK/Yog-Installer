@@ -89,6 +89,8 @@ pub struct VersionView {
     pub version: String,
     pub installed: bool,
     pub published: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_rust: Option<String>,
 }
 
 /// A component's line in the Modify window.
@@ -169,20 +171,25 @@ fn version_views(
     installed: &[Found],
     parallel: &BTreeMap<String, Vec<Release>>,
 ) -> Vec<VersionView> {
-    let mut versions: BTreeMap<String, (bool, bool)> = BTreeMap::new();
+    let mut versions: BTreeMap<String, (bool, bool, Option<String>)> = BTreeMap::new();
     for found in installed.iter().filter(|f| f.id == id) {
         versions.entry(found.version.clone()).or_default().0 = true;
     }
     for release in parallel.get(id).into_iter().flatten() {
-        versions.entry(release.version.clone()).or_default().1 = true;
+        let entry = versions.entry(release.version.clone()).or_default();
+        entry.1 = true;
+        entry.2 = release.rust_version.clone();
     }
     let mut out: Vec<_> = versions
         .into_iter()
-        .map(|(version, (installed, published))| VersionView {
-            version,
-            installed,
-            published,
-        })
+        .map(
+            |(version, (installed, published, minimum_rust))| VersionView {
+                version,
+                installed,
+                published,
+                minimum_rust,
+            },
+        )
         .collect();
     out.sort_by(|a, b| crate::plans::compat::compare(&b.version, &a.version));
     out
@@ -208,7 +215,9 @@ pub fn conflicts(
             Some((id.clone(), r.version.clone(), needs))
         })
         .collect();
-    crate::plans::compat::check(&chosen, &versions)
+    let mut conflicts = plan.compiler_conflicts.clone();
+    conflicts.extend(crate::plans::compat::check(&chosen, &versions));
+    conflicts
 }
 
 /// The newest version remaining after the actual version-scoped changes.

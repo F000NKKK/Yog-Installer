@@ -25,6 +25,9 @@ pub struct Asset {
 #[serde(rename_all = "camelCase")]
 pub struct Release {
     pub version: String,
+    /// A Cargo package's published minimum supported Rust compiler.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rust_version: Option<String>,
     pub assets: Vec<Asset>,
     /// Whether the source marks this as a preview.
     #[serde(default)]
@@ -40,6 +43,7 @@ impl Release {
     pub(crate) fn bare(version: &str) -> Self {
         Self {
             version: version.to_string(),
+            rust_version: None,
             assets: Vec::new(),
             prerelease: false,
             notes_url: None,
@@ -157,6 +161,7 @@ fn github(repo: &str, source: bool) -> Result<Vec<Release>, String> {
                 });
             }
             Release {
+                rust_version: None,
                 version: r.tag_name.trim_start_matches('v').to_string(),
                 assets,
                 prerelease: r.prerelease,
@@ -200,17 +205,25 @@ struct CratesIo {
 struct CrateVersion {
     num: String,
     yanked: bool,
+    #[serde(default)]
+    rust_version: Option<String>,
 }
 
 fn crates_io(name: &str) -> Result<Vec<Release>, String> {
     let all: CratesIo =
         crate::sources::http::get_json(&format!("https://crates.io/api/v1/crates/{name}"))?;
-    Ok(all
-        .versions
+    Ok(crate_versions(all))
+}
+
+fn crate_versions(all: CratesIo) -> Vec<Release> {
+    all.versions
         .into_iter()
         .filter(|v| !v.yanked)
-        .map(|v| Release::bare(&v.num))
-        .collect())
+        .map(|v| Release {
+            rust_version: v.rust_version,
+            ..Release::bare(&v.num)
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -250,6 +263,7 @@ fn adoptium(major: u32) -> Result<Vec<Release>, String> {
         .map(|a| {
             let p = a.binary.package;
             Release {
+                rust_version: None,
                 version: a.version.semver,
                 assets: vec![Asset {
                     name: p.name,
@@ -291,6 +305,7 @@ fn zig() -> Result<Vec<Release>, String> {
                 sha256: Some(b.shasum),
             };
             Some(Release {
+                rust_version: None,
                 version,
                 assets: vec![asset],
                 prerelease: false,
@@ -306,6 +321,25 @@ fn zig() -> Result<Vec<Release>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn published_crate_versions_preserve_msrv_and_skip_yanked_versions() {
+        let response = serde_json::from_str::<super::CratesIo>(
+            r#"{
+          "versions": [
+            {"num":"2.0.0","yanked":false,"rust_version":"1.100"},
+            {"num":"1.0.0","yanked":false,"rust_version":"1.99.0"},
+            {"num":"0.9.0","yanked":true,"rust_version":"1.98"},
+            {"num":"0.8.0","yanked":false}
+          ]}"#,
+        )
+        .unwrap();
+        let versions = super::crate_versions(response);
+        assert_eq!(versions.len(), 3);
+        assert_eq!(versions[0].rust_version.as_deref(), Some("1.100"));
+        assert_eq!(versions[1].rust_version.as_deref(), Some("1.99.0"));
+        assert_eq!(versions[2].rust_version, None);
+    }
+
     #[test]
     fn delivery_channels_do_not_mix_stable_beta_and_nightly() {
         use crate::sources::catalog::ReleaseChannel;

@@ -365,6 +365,7 @@ mod version_tests {
             .unwrap();
         tar.into_inner().unwrap().finish().unwrap();
         let release = |version: &str| Release {
+            rust_version: None,
             version: version.into(),
             assets: vec![Asset {
                 name: SOURCE_ARCHIVE.into(),
@@ -654,6 +655,7 @@ mod version_tests {
         };
         let archive = dir.path().join("jdk.tar.gz");
         let release = |version: &str| Release {
+            rust_version: None,
             version: version.into(),
             assets: vec![Asset {
                 name: "jdk.tar.gz".into(),

@@ -2,6 +2,7 @@
 //! `components.ydata`, with progress events, until it's done, fails or is cancelled.
 
 use crate::install::{self, Context, Item, archive};
+use crate::plans::compat::Conflict;
 use crate::plans::ownership::{Ownership, OwnershipChange};
 use crate::plans::progress::{CANCELLED, Event};
 use crate::plans::selection::Change;
@@ -29,6 +30,7 @@ pub struct Plan {
     pub releases: BTreeMap<(String, String), Release>,
     /// Selected compiler used to build a Cargo tool in this product plan.
     pub rust_toolchains: BTreeMap<String, String>,
+    pub compiler_conflicts: Vec<Conflict>,
     pub ownership: Option<OwnershipChange>,
 }
 
@@ -100,6 +102,15 @@ fn run(
     keep_downloads: bool,
     ctx: &Context,
 ) -> Result<(), String> {
+    if let Some(conflict) = plan.compiler_conflicts.first() {
+        return Err(format!(
+            "Cargo component {} {} requires Rust {} or newer; selected Rust {}.",
+            conflict.component,
+            conflict.version,
+            conflict.requirement.trim_start_matches(">="),
+            conflict.found.as_deref().unwrap_or("?")
+        ));
+    }
     let mut downloads: BTreeMap<(String, String), PathBuf> = BTreeMap::new();
     if mode == Mode::DownloadAllThenInstall {
         for change in &plan.changes {
@@ -340,6 +351,7 @@ mod tests {
             changes: vec![],
             releases: BTreeMap::new(),
             rust_toolchains: BTreeMap::new(),
+            compiler_conflicts: Vec::new(),
             ownership: Some(OwnershipChange {
                 product: "yog.idle".into(),
                 selection: Some(selection.clone()),
@@ -354,6 +366,7 @@ mod tests {
             changes: vec![],
             releases: BTreeMap::new(),
             rust_toolchains: BTreeMap::new(),
+            compiler_conflicts: Vec::new(),
             ownership: Some(OwnershipChange {
                 product: "yog.idle".into(),
                 selection: None,

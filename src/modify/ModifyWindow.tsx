@@ -35,6 +35,10 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
 }) {
   const t = useT();
   const text = useCatalogText();
+  const displayName = (id: string) => {
+    const item = snapshot.components.find(item => item.id === id);
+    return item ? text(item, "name") : id;
+  };
   const [page, setPage] = useState<Page>("workloads");
   const { selection, plan, reasons, error, toggleWorkload, setComponent, setVersion } = useModify(product.id);
   const installing = product.installed === null;
@@ -90,11 +94,11 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
       {plan && plan.conflicts.length > 0 && (
         <div className="yi-conflicts">
           {plan.conflicts.map((c) => (
-            <div key={`${c.component}-${c.needs}`}>
+            <div key={`${c.component}-${c.version}-${c.needs}`}>
               {t("{component} {version} needs {needs} {requirement} — {found}.", {
-                component: c.component,
+                component: displayName(c.component),
                 version: c.version,
-                needs: c.needs,
+                needs: displayName(c.needs),
                 requirement: c.requirement,
                 found: c.found ? t("there will be {version}", { version: c.found }) : t("it won't be installed"),
               })}

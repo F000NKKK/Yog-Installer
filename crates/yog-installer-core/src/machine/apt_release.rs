@@ -129,6 +129,7 @@ mod tests {
             debian.tag_prefix = "release-".into();
         }
         let release = Release {
+            rust_version: None,
             version: "3.0.0".into(),
             assets: vec![Asset { name: "Editor.3.0.0_sample.deb".into(), url: "https://github.com/owner/Editor/releases/download/release-3.0.0/Editor.3.0.0_sample.deb".into(), size: 12, sha256: Some("a".repeat(64)) }],
             prerelease: false, notes_url: None, title: None, published: None,
@@ -156,6 +157,7 @@ mod tests {
         let url =
             format!("https://github.com/F000NKKK/Yog-IDLE/releases/download/v{version}/{name}");
         let mut release = Release {
+            rust_version: None,
             version: version.into(),
             assets: vec![Asset {
                 name,

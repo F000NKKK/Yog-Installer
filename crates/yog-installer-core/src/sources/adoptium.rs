@@ -92,6 +92,7 @@ fn archive(version: String, binaries: Vec<Binary>) -> Option<Release> {
             && p.checksum.bytes().all(|c| c.is_ascii_hexdigit())
     })?;
     Some(Release {
+        rust_version: None,
         version,
         assets: vec![Asset {
             name: package.name,

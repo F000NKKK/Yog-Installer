@@ -1078,6 +1078,7 @@ mod tests {
 
         let mut sys = Fake::default();
         let release = Release {
+            rust_version: None,
             version: "2.6.1".into(),
             assets: vec![Asset {
                 name: "Yog.IDLE_2.6.1_amd64.deb".into(),

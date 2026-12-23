@@ -42,7 +42,7 @@ The installer combines all fragments and checks unique identifiers,
 dependency references and cycles before atomically updating its last-known-good
 resolved catalog. A failed refresh never substitutes a partial graph; an
 offline first run has no product definitions until the repository catalogs
-are fetched. Versions come from the declared providers, not the installer.
+are fetched. Versions come from the declared providers, not the installer. Cargo versions carry the registry's published minimum Rust compiler (when declared). The plan checks it against the highest compiler selected in that product's Rustup family; a compiler installed for another channel does not satisfy the requirement. Incompatible selections stay editable but installation is blocked before any file or tool changes.
 
 A source is one of:
 
