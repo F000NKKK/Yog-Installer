@@ -23,13 +23,15 @@ it("keeps component choices visible and Apply disabled until the compiler confli
   const snapshot: Snapshot = { version: "1.8.1", home: "/home/dev/.yog", cache: "/tmp", products: [product], components: [compiler, tool], groups: [{ id: "tools", name: "Tools" }], workloads: [], productWorkloads: [], installerUpdate: null, pending: null, news: [], problems: [] };
   vi.spyOn(api, "selectionOf").mockResolvedValue({ workloads: [], checked: ["compiler", "tool"], unchecked: [], versions: { compiler: ["1.99.0"], tool: ["2.0.0"] } });
   let metadataAvailable = false;
+  let revision = "first";
   vi.spyOn(api, "plan").mockImplementation(async (_, selection) => ({
+    fingerprint: revision + ":" + selection.versions.compiler.join(","),
     changes: [{kind:"install",id:"tool",version:"2.0.0"}], selectionChanged: true, downloadBytes: 0,
     reasons: { compiler: { kind: "chosen" }, tool: { kind: "chosen" } },
     compatibilityError: selection.versions.compiler.includes("1.100.0") && !metadataAvailable ? "Could not read release compatibility metadata: offline" : null,
     conflicts: selection.versions.compiler.includes("1.100.0") ? [] : [{ component: "tool", version: "2.0.0", needs: "compiler", requirement: ">=1.100", found: "1.99.0" }],
   }));
-  const apply = vi.fn();
+  const apply = vi.fn().mockRejectedValueOnce("The installation plan changed. Review it and try again.").mockResolvedValue(undefined);
   try {
     await act(async () => { root.render(<ModifyWindow product={product} snapshot={snapshot}
       settings={{ mode: "installWhileDownloading", keepDownloads: false }} onSettings={() => {}} onApply={apply} onClose={() => {}} />); });
@@ -53,6 +55,14 @@ it("keeps component choices visible and Apply disabled until the compiler confli
     expect(button.disabled).toBe(false);
     await act(async () => { button.click(); });
     expect(apply).toHaveBeenCalledOnce();
+    expect(apply).toHaveBeenCalledWith(expect.anything(), "first:1.100.0");
+    expect(box.querySelector(".yi-op-error")?.textContent).toContain("The installation plan changed");
+    expect(button.disabled).toBe(true);
+    revision = "second";
+    await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+    expect(button.disabled).toBe(false);
+    await act(async () => { button.click(); });
+    expect(apply).toHaveBeenCalledWith(expect.anything(), "second:1.100.0");
   } finally {
     await act(async () => { root.unmount(); });
     box.remove();

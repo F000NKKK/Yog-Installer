@@ -114,6 +114,7 @@ export const ru = {
   "Could not refresh the installer catalog: {details}": "Не удалось обновить каталог установщика: {details}",
   "Could not install Yog Installer itself: {details}": "Не удалось выполнить самоустановку Yog Installer: {details}",
   "Version {version} is no longer published.": "Версия {version} больше не опубликована.",
+  "The installation plan changed. Review it and try again.": "План установки изменился. Проверьте его и повторите попытку.",
   "Another operation is running.": "Уже выполняется другая операция.",
   "Product is not in the catalog.": "Продукт отсутствует в каталоге.",
   "No Debian package is declared for this product.": "Для продукта не указан пакет Debian.",

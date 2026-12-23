@@ -9,9 +9,10 @@ const withId = (list: string[], id: string) => (list.includes(id) ? list : [...l
 
 /** The Modify window's checkboxes for `product`, and what they'd do. */
 export function useModify(product: string) {
+  const [request, setRequest] = useState(0);
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [planned, setPlanned] = useState<{ product: string; selection: Selection; value: PlanView } | null>(null);
-  const plan = planned?.product === product && planned.selection === selection ? planned.value : null;
+  const [planned, setPlanned] = useState<{ product: string; selection: Selection; request: number; value: PlanView } | null>(null);
+  const plan = planned?.product === product && planned.selection === selection && planned.request === request ? planned.value : null;
   const [error, setError] = useState<unknown>(null);
   const [lastReasons, setLastReasons] = useState<Record<string, Why>>({});
 
@@ -35,7 +36,7 @@ export function useModify(product: string) {
       api.plan(product, selection).then(
         (p) => {
           if (!current) return;
-          setPlanned({ product, selection, value: p });
+          setPlanned({ product, selection, request, value: p });
           setLastReasons(p.reasons);
           setError(null);
         },
@@ -43,7 +44,7 @@ export function useModify(product: string) {
       );
     }, REPLAN_DELAY_MS);
     return () => { current = false; clearTimeout(timer); };
-  }, [product, selection]);
+  }, [product, selection, request]);
 
   const toggleWorkload = (id: string) =>
     setSelection((s) => s && { ...s, workloads: s.workloads.includes(id) ? without(s.workloads, id) : [...s.workloads, id] });
@@ -66,7 +67,7 @@ export function useModify(product: string) {
       return { ...s, versions: { ...s.versions, [id]: versions } };
     });
 
-  return { selection, plan, reasons: lastReasons, error, toggleWorkload, setComponent, setVersion };
+  return { selection, plan, reasons: lastReasons, error, toggleWorkload, setComponent, setVersion, replan: () => setRequest(n => n + 1) };
 }
 
 /** Whether a component in for `why` can be cleared by hand. */

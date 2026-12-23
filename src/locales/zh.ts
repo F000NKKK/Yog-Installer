@@ -107,6 +107,7 @@ export const zh = {
   "Could not refresh the installer catalog: {details}": "无法刷新安装程序目录：{details}",
   "Could not install Yog Installer itself: {details}": "Yog 安装程序无法完成自安装：{details}",
   "Version {version} is no longer published.": "版本 {version} 已不再提供。",
+  "The installation plan changed. Review it and try again.": "安装计划已更改。请检查后重试。",
   "Another operation is running.": "另一项操作正在进行。",
   "Product is not in the catalog.": "目录中没有此产品。",
   "No Debian package is declared for this product.": "此产品未声明 Debian 软件包。",

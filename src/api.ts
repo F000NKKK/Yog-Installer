@@ -125,6 +125,7 @@ export type Why =
   | { kind: "requiredBy"; component: string };
 
 export interface PlanView {
+  fingerprint: string;
   changes: Change[];
   selectionChanged: boolean;
   reasons: Record<string, Why>;
@@ -158,7 +159,7 @@ export const api = {
   snapshot: (refresh: boolean) => invokeCommand<Snapshot>(installer.installer.snapshot, { refresh }),
   selectionOf: (product: string) => invokeCommand<Selection>(installer.installer.selectionOf, { product }),
   plan: (product: string, selection: Selection) => invokeCommand<PlanView>(installer.installer.plan, { product, selection }),
-  apply: (product: string, selection: Selection, mode: Mode, keepDownloads: boolean) => invokeCommand<void>(installer.installer.apply, { product, selection, mode, keepDownloads }),
+  apply: (product: string, selection: Selection, mode: Mode, keepDownloads: boolean, expectedFingerprint: string) => invokeCommand<void>(installer.installer.apply, { product, selection, mode, keepDownloads, expectedFingerprint }),
   updateApt: (productId: string, expectedVersion: string, approvedRelease: string | null) => invokeCommand<void>(installer.installer.updateApt, { productId, expectedVersion, approvedRelease }),
   uninstall: (product: string) => invokeCommand<void>(installer.installer.uninstall, { product }),
   repair: (product: string) => invokeCommand<void>(installer.installer.repair, { product }),

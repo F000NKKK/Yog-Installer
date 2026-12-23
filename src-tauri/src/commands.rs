@@ -15,6 +15,7 @@ use yog_installer_core::channel_state::ChannelSnapshot;
 use yog_installer_core::compat::Conflict;
 use yog_installer_core::detect::{RealSystem, cargo_bin};
 use yog_installer_core::engine::{self, Mode, Plan};
+use yog_installer_core::fingerprint;
 use yog_installer_core::install::Context;
 use yog_installer_core::latest::News;
 use yog_installer_core::operation::Operation;
@@ -60,6 +61,7 @@ pub struct Snapshot {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanView {
+    fingerprint: String,
     changes: Vec<Change>,
     selection_changed: bool,
     /// Each component the selection makes, and why.
@@ -162,17 +164,22 @@ struct PreparedPlan {
 }
 
 /// What installing `selection` for `product` takes.
-fn plan_of(state: &AppState, product: &str, selection: &Selection) -> Result<PreparedPlan, String> {
+fn plan_of(
+    state: &AppState,
+    product: &str,
+    selection: &Selection,
+) -> Result<(PreparedPlan, String), String> {
     let channel = state.channel();
-    let plan = Planning {
+    let planning = Planning {
         catalog: &channel.catalog,
         installed: &state.installed(&channel.catalog)?,
         newest: &channel.latest.newest,
         parallel: &channel.latest.parallel,
         ownership: &Ownership::read(state.home()?)?,
-    }
-    .build(product, selection)?;
-    Ok(PreparedPlan { channel, plan })
+    };
+    let plan = planning.build(product, selection)?;
+    let token = fingerprint::of(&planning, product, selection, &plan)?;
+    Ok((PreparedPlan { channel, plan }, token))
 }
 
 #[tauri::command]
@@ -183,13 +190,14 @@ pub async fn plan(
 ) -> Result<PlanView, String> {
     let state = Arc::clone(&state);
     blocking(move || {
-        let PreparedPlan { channel, plan } = plan_of(&state, &product, &selection)?;
+        let (PreparedPlan { channel, plan }, fingerprint) = plan_of(&state, &product, &selection)?;
         let catalog = &channel.catalog;
         let (conflicts, compatibility_error) = match overview::conflicts(catalog, &plan, &[]) {
             Ok(conflicts) => (conflicts, None),
             Err(error) => (plan.compiler_conflicts.clone(), Some(error)),
         };
         Ok(PlanView {
+            fingerprint,
             selection_changed: plan.ownership.is_some(),
             reasons: selection.reasons(catalog),
             download_bytes: plan.download_size(catalog),
@@ -278,11 +286,13 @@ pub async fn apply(
     selection: Selection,
     mode: Mode,
     keep_downloads: bool,
+    expected_fingerprint: String,
 ) -> Result<(), String> {
     let state = Arc::clone(&state);
     blocking(move || {
         let operation = state.operations.start()?;
-        let prepared = plan_of(&state, &product, &selection)?;
+        let (prepared, token) = plan_of(&state, &product, &selection)?;
+        fingerprint::verify(&expected_fingerprint, &token)?;
         let journal = Pending {
             product: product.clone(),
             selection,
@@ -312,7 +322,7 @@ pub async fn resume(app: AppHandle, state: Shared<'_>) -> Result<(), String> {
     blocking(move || {
         let operation = state.operations.start()?;
         let p = pending::read(state.home()?).ok_or("nothing to go on with")?;
-        let prepared = plan_of(&state, &p.product, &p.selection)?;
+        let (prepared, _) = plan_of(&state, &p.product, &p.selection)?;
         run(
             app,
             &state,

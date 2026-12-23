@@ -12,7 +12,7 @@ it("keeps component reasons during a version replan but blocks stale plans", asy
   settings.IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   const initial: Selection = { workloads: [], checked: ["sdk"], unchecked: [], versions: { sdk: ["1.0", "2.0"] } };
-  const result: PlanView = { changes: [], selectionChanged: true, downloadBytes: 0, conflicts: [], reasons: { sdk: { kind: "chosen" } } };
+  const result: PlanView = { fingerprint: "test-preview", changes: [], selectionChanged: true, downloadBytes: 0, conflicts: [], reasons: { sdk: { kind: "chosen" } } };
   vi.spyOn(api, "selectionOf").mockResolvedValue(initial);
   vi.spyOn(api, "plan").mockResolvedValue(result);
   let current: ReturnType<typeof useModify> | undefined;

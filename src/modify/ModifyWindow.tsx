@@ -30,7 +30,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
   snapshot: Snapshot;
   settings: ModifySettings;
   onSettings: (s: ModifySettings) => void;
-  onApply: (selection: Selection) => void;
+  onApply: (selection: Selection, fingerprint: string) => void | Promise<void>;
   onClose: () => void;
 }) {
   const t = useT();
@@ -40,13 +40,29 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
     return item ? text(item, "name") : id;
   };
   const [page, setPage] = useState<Page>("workloads");
-  const { selection, plan, reasons, error, toggleWorkload, setComponent, setVersion } = useModify(product.id);
+  const { selection, plan, reasons, error, toggleWorkload, setComponent, setVersion, replan } = useModify(product.id);
   const installing = product.installed === null;
   const ids = snapshot.productWorkloads.find(([id]) => id === product.id)?.[1] ?? [];
   const workloads = snapshot.workloads.filter((w) => ids.includes(w.id));
   const chosen = workloads.filter((w) => selection?.workloads.includes(w.id));
   const nothingToDo = plan !== null && plan.changes.length === 0 && !plan.selectionChanged;
-  const blocked = !selection || !plan || plan.conflicts.length > 0 || !!plan.compatibilityError;
+  const [applying, setApplying] = useState(false);
+  const [applyError, setApplyError] = useState<unknown>(null);
+  const blocked = applying || !selection || !plan || plan.conflicts.length > 0 || !!plan.compatibilityError;
+
+  async function apply() {
+    if (blocked || !selection || !plan) return;
+    setApplying(true);
+    setApplyError(null);
+    try {
+      await onApply(selection, plan.fingerprint);
+    } catch (error) {
+      setApplyError(error);
+      replan();
+    } finally {
+      setApplying(false);
+    }
+  }
 
   // Escape leaves, as the close button does.
   useEffect(() => {
@@ -63,7 +79,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
   ];
 
   return (
-    <div className="yi-modify" role="dialog" aria-label={text(product, "name")}>
+    <div className="yi-modify" role="dialog" aria-busy={applying} aria-label={text(product, "name")}>
       <header className="yi-modify-header" data-tauri-drag-region>
         <span data-tauri-drag-region>
           {installing ? t("Installing") : t("Modifying")} — {text(product, "name")} — {product.installed ?? product.latest}
@@ -79,8 +95,9 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
           </Tab>
         ))}
       </nav>
-      <div className="yi-modify-body">
+      <div className="yi-modify-body" inert={applying}>
         <main className="yi-modify-page">
+          {applyError != null && <p className="yi-op-error">{installerError(applyError)}</p>}
           {error != null && <p className="yi-op-error">{installerError(error)}</p>}
           {plan?.compatibilityError && <p className="yi-op-error">{installerError(plan.compatibilityError)}</p>}
           {selection && page === "workloads" && <WorkloadsTab workloads={workloads} chosen={selection.workloads} onToggle={toggleWorkload} />}
@@ -127,7 +144,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
               {t("Close")}
             </Button>
           ) : (
-            <Button variant="primary" className="yi-modify-go" disabled={blocked} onClick={() => selection && onApply(selection)}>
+            <Button variant="primary" className="yi-modify-go" disabled={blocked} onClick={() => void apply()}>
               {installing ? t("Install") : t("Modify")}
             </Button>
           )}

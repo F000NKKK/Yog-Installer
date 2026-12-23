@@ -85,7 +85,14 @@ export default function App() {
       return;
     }
     await guard(api.selectionOf(p.id).then((selection) =>
-      api.apply(p.id, selection, settings.mode, settings.keepDownloads),
+      api.plan(p.id, selection).then((plan) => {
+        const update = plan.changes.find((change) => change.id === p.id);
+        if (update?.kind !== "update" || update.to !== p.latest) {
+          load(false);
+          throw new Error("The installation plan changed. Review it and try again.");
+        }
+        return api.apply(p.id, selection, settings.mode, settings.keepDownloads, plan.fingerprint);
+      }),
     ));
   }
 
@@ -94,10 +101,20 @@ export default function App() {
     if (sure) await guard(api.uninstall(p.id));
   }
 
-  function apply(p: Product, selection: Selection) {
+  async function apply(p: Product, selection: Selection, fingerprint: string) {
+    try {
+      await api.apply(p.id, selection, settings.mode, settings.keepDownloads, fingerprint);
+    } catch (error) {
+      // Preserve the user's selection while showing fresh product and component metadata.
+      const current = await api.snapshot(false).catch(() => null);
+      if (current) {
+        setSnapshot(current);
+        setModifying((open) => open?.id === p.id ? current.products.find((item) => item.id === p.id) ?? open : open);
+      }
+      throw error;
+    }
     setModifying(null);
     setPage("installed");
-    void guard(api.apply(p.id, selection, settings.mode, settings.keepDownloads));
   }
 
   /** Asks every source again and says what came of it. */
@@ -170,7 +187,7 @@ export default function App() {
       </div>
       <footer className="yi-statusbar">{snapshot && t("Installer version {version}", { version: snapshot.version })}</footer>
       {modifying && snapshot && (
-        <ModifyWindow product={modifying} snapshot={snapshot} settings={settings} onSettings={setSettings} onApply={(s) => apply(modifying, s)} onClose={() => setModifying(null)} />
+        <ModifyWindow product={modifying} snapshot={snapshot} settings={settings} onSettings={setSettings} onApply={(s, fingerprint) => apply(modifying, s, fingerprint)} onClose={() => setModifying(null)} />
       )}
       {snapshot?.installerUpdate && !selfUpdateLater && !busy && (
         <SelfUpdateDialog current={snapshot.version} next={snapshot.installerUpdate} onLater={() => setSelfUpdateLater(true)} />

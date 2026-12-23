@@ -30,6 +30,7 @@ pub struct ExternalBinding {
 }
 
 /// A change to record only after the corresponding plan succeeds.
+#[derive(Serialize)]
 pub struct OwnershipChange {
     pub product: String,
     pub selection: Option<Selection>,
