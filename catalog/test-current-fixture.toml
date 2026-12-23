@@ -1,0 +1,217 @@
+# Test-only snapshot of the owner's revision-15 composed catalog.
+
+# Bumped with every change: an Installer takes the newest of its own and the channel's.
+revision = 15
+
+# ── Yog Installer itself: updated before anything else ─────────────────────
+
+[installer]
+name = "Yog Installer"
+program = "yog-installer"
+[installer.source]
+kind = "github"
+repo = "F000NKKK/Yog-Installer"
+channel = { kind = "stable" }
+assets = { "linux-x86_64" = "_amd64.AppImage", "windows-x86_64" = "_x64-setup.exe", "macos-x86_64" = "_universal.app.tar.gz", "macos-aarch64" = "_universal.app.tar.gz" }
+
+# ── Groups of individual components ────────────────────────────────────────
+
+[[group]]
+id = "build"
+name = "Compilers, build tools and runtimes"
+localized = { "ru" = { name = "Компиляторы, средства сборки и среды выполнения" }, "zh-CN" = { name = "编译器、构建工具和运行时" } }
+
+[[group]]
+id = "java"
+name = "Java"
+localized = { "ru" = { name = "Java" }, "zh-CN" = { name = "Java" } }
+
+[[group]]
+id = "sdk"
+name = "SDKs and libraries"
+localized = { "ru" = { name = "Пакеты SDK и библиотеки" }, "zh-CN" = { name = "SDK 和库" } }
+
+# ── Products ───────────────────────────────────────────────────────────────
+
+[[product]]
+id = "yog.idle"
+name = "Yog IDLE"
+localized = { "ru" = { name = "Yog IDLE", description = "Редактор, средство запуска и отладчик модов Yog." }, "zh-CN" = { name = "Yog IDLE", description = "用于编辑、启动和调试 Yog 模组。" } }
+description = "The editor, launcher and debugger for Yog mods."
+workloads = ["yog.workload.mods", "yog.workload.loader"]
+# What starts it (on macOS, the .app inside the package).
+program = "yog-idle"
+icon = "https://raw.githubusercontent.com/F000NKKK/Yog-IDLE/master/src-tauri/icons/128x128@2x.png"
+[product.source]
+kind = "github"
+repo = "F000NKKK/Yog-IDLE"
+channel = { kind = "stable" }
+# The package each platform runs from: an asset whose name ends so.
+assets = { "linux-x86_64" = "_amd64.AppImage", "windows-x86_64" = "_x64-setup.exe", "macos-x86_64" = "_universal.app.tar.gz", "macos-aarch64" = "_universal.app.tar.gz" }
+# Where the system has WebKitGTK 4.1, its .deb's program runs on the system's
+# WebKit and GStreamer: the AppImage's older ones break against the system's
+# plugins (sound dying on Bluetooth outputs) and composite without the GPU.
+[product.source.system]
+assets = { "linux-x86_64" = "_amd64.deb" }
+needs = ["libwebkit2gtk-4.1.so.0", "libjavascriptcoregtk-4.1.so.0", "libsoup-3.0.so.0", "libgtk-3.so.0"]
+debian = { package = "yog-idle", asset_prefix = "Yog.IDLE_", tag_prefix = "v" }
+
+[[product]]
+id = "yog.idle.nightly"
+name = "Yog IDLE Nightly"
+localized = { "ru" = { name = "Yog IDLE Nightly", description = "Экспериментальные сборки редактора, средства запуска и отладчика модов Yog." }, "zh-CN" = { name = "Yog IDLE Nightly", description = "用于编辑、启动和调试 Yog 模组的实验构建。" } }
+description = "Experimental builds of the editor, launcher and debugger for Yog mods."
+workloads = ["yog.workload.mods", "yog.workload.loader"]
+program = "yog-idle-nightly"
+icon = "https://raw.githubusercontent.com/F000NKKK/Yog-IDLE/master/src-tauri/icons/128x128@2x.png"
+[product.source]
+kind = "github"
+repo = "F000NKKK/Yog-IDLE"
+channel = { kind = "prerelease-prefix", prefix = "nightly-" }
+assets = { "linux-x86_64" = "_amd64.AppImage", "windows-x86_64" = "_x64-setup.exe", "macos-x86_64" = "_universal.app.tar.gz", "macos-aarch64" = "_universal.app.tar.gz" }
+# Use the packaged executable with the system WebKitGTK where available. APT
+# ownership is not declared: Nightly's timestamp tags are not Debian versions.
+[product.source.system]
+assets = { "linux-x86_64" = "_amd64.deb" }
+needs = ["libwebkit2gtk-4.1.so.0", "libjavascriptcoregtk-4.1.so.0", "libsoup-3.0.so.0", "libgtk-3.so.0"]
+
+# ── Workloads ──────────────────────────────────────────────────────────────
+
+[[workload]]
+id = "yog.workload.mods"
+name = "Mod development"
+localized = { "ru" = { name = "Разработка модов", description = "Создание, сборка, запуск и отладка модов Yog на Rust: Yog CLI, набор инструментов Rust для всех платформ, которые несет .yog, и игра для проверки." }, "zh-CN" = { name = "模组开发", description = "使用 Rust 编写、构建、运行和调试 Yog 模组。包含 Yog CLI、.yog 支持的各平台所需的 Rust 工具链，以及用于测试的游戏。" } }
+description = "Write, build, run and debug Yog mods in Rust: the Yog CLI, the Rust toolchain for every platform a .yog carries, and the game to test in."
+icon = "puzzle"
+required = ["yog.cli", "rust.toolchain", "rust.analyzer", "rust.src"]
+recommended = ["rust.targets", "zig", "cargo-zigbuild", "yog.sdk.loader", "yog.jdk.21"]
+optional = ["yog.jdk.17", "yog.jdk.25", "yog.symbols.runtime"]
+
+[[workload]]
+id = "yog.workload.loader"
+name = "Loader development"
+localized = { "ru" = { name = "Разработка загрузчика", description = "Работа над самим Yog Mod Loader: его исходный код и JDK для каждой версии Minecraft, на которой он работает." }, "zh-CN" = { name = "加载器开发", description = "用于开发 Yog Mod Loader 本身：包含源代码，以及每个受支持的 Minecraft 版本所需的 JDK。" } }
+description = "Work on Yog Mod Loader itself: its source and the JDK of every Minecraft version it runs on."
+icon = "layers"
+required = ["yog.sdk.loader", "rust.toolchain", "rust.analyzer", "rust.src", "yog.jdk.17", "yog.jdk.21", "yog.jdk.25"]
+recommended = ["rust.targets", "zig", "cargo-zigbuild", "yog.cli"]
+optional = ["yog.symbols.runtime"]
+
+# ── Components ─────────────────────────────────────────────────────────────
+
+[[component]]
+id = "rust.toolchain"
+parallel_versions = true
+supported_toolchains = ["1.99.0"]
+name = "Rust toolchain"
+localized = { "ru" = { name = "Набор инструментов Rust", description = "rustc и cargo — версия, которой собираются крейты Yog." }, "zh-CN" = { name = "Rust 工具链", description = "用于构建 Yog 的 Rust 软件包的 rustc 和 Cargo 版本。" } }
+description = "rustc and cargo — the version the Yog crates are built with."
+group = "build"
+source = { kind = "rustup", toolchain = "1.100.0" }
+
+[[component]]
+id = "rust.analyzer"
+parallel_versions = true
+name = "Rust language server"
+localized = { "ru" = { name = "Языковой сервер Rust", description = "rust-analyzer обеспечивает анализ кода Rust в Yog IDLE." }, "zh-CN" = { name = "Rust 语言服务器", description = "rust-analyzer 为 Yog IDLE 提供 Rust 智能代码分析。" } }
+description = "rust-analyzer provides Rust code intelligence in Yog IDLE."
+group = "build"
+requires = ["rust.toolchain"]
+source = { kind = "rust-component", toolchain = "1.100.0", component = "rust-analyzer", probe = { kind = "version", binary = "rust-analyzer", prefix = "rust-analyzer " } }
+
+[[component]]
+id = "rust.src"
+parallel_versions = true
+name = "Rust standard library sources"
+localized = { "ru" = { name = "Исходники стандартной библиотеки Rust", description = "Исходный код стандартной библиотеки для переходов и документации." }, "zh-CN" = { name = "Rust 标准库源码", description = "用于代码导航和文档的标准库源码。" } }
+description = "Standard library source code for navigation and documentation."
+group = "build"
+requires = ["rust.toolchain"]
+source = { kind = "rust-component", toolchain = "1.100.0", component = "rust-src", probe = { kind = "sysroot-file", path = "lib/rustlib/src/rust/library/core/src/lib.rs" } }
+
+[[component]]
+id = "rust.targets"
+parallel_versions = true
+name = "Rust targets for every platform"
+localized = { "ru" = { name = "Целевые платформы Rust для всех систем", description = "Linux, Windows и macOS (x86_64 и arm64): .yog содержит библиотеку для каждой." }, "zh-CN" = { name = "适用于各平台的 Rust 编译目标", description = "一个 .yog 文件包含适用于 Linux、Windows 和 macOS 的各平台库，覆盖 x86_64 和 arm64 架构。" } }
+description = "Linux, Windows and macOS (x86_64 and arm64): a .yog carries a library for each."
+group = "build"
+requires = ["rust.toolchain"]
+source = { kind = "rust-targets", toolchain = "1.100.0", targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin"] }
+
+[[component]]
+id = "zig"
+name = "Zig"
+localized = { "ru" = { name = "Zig", description = "Компоновщик, который собирает библиотеку для каждой платформы на одном компьютере." }, "zh-CN" = { name = "Zig", description = "可在一台计算机上为各个平台构建库的链接器。" } }
+description = "The linker that builds every platform's library from one machine."
+group = "build"
+source = { kind = "zig" }
+
+[[component]]
+id = "cargo-zigbuild"
+parallel_versions = true
+name = "cargo-zigbuild"
+localized = { "ru" = { name = "cargo-zigbuild", description = "cargo с zig в качестве компоновщика." }, "zh-CN" = { name = "cargo-zigbuild", description = "使用 Zig 充当链接器的 Cargo。" } }
+description = "cargo with zig as the linker."
+group = "build"
+requires = ["rust.toolchain"]
+source = { kind = "crate", name = "cargo-zigbuild", executable = { name = "cargo-zigbuild", version_prefix = "cargo-zigbuild " } }
+
+[[component]]
+id = "yog.cli"
+parallel_versions = true
+name = "Yog CLI"
+localized = { "ru" = { name = "Yog CLI", description = "yog build, yog run, yog serve — собирает мод в .yog и запускает его." }, "zh-CN" = { name = "Yog CLI", description = "使用 yog build、yog run 和 yog serve 将模组构建为 .yog 文件并运行。" } }
+description = "yog build, yog run, yog serve — builds a mod into a .yog and runs it."
+group = "build"
+requires = ["rust.toolchain"]
+minimum_version = "0.59.0"
+source = { kind = "crate", name = "yog-cli", executable = { name = "yog", version_prefix = "yog " } }
+
+[[component]]
+id = "yog.jdk.17"
+parallel_versions = true
+name = "JDK 17"
+localized = { "ru" = { name = "JDK 17", description = "Eclipse Temurin 17 — Minecraft 1.20.1." }, "zh-CN" = { name = "JDK 17", description = "Eclipse Temurin 17（适用于 Minecraft 1.20.1）。" } }
+description = "Eclipse Temurin 17 — Minecraft 1.20.1."
+group = "java"
+source = { kind = "adoptium", major = 17 }
+
+[[component]]
+id = "yog.jdk.21"
+parallel_versions = true
+name = "JDK 21"
+localized = { "ru" = { name = "JDK 21", description = "Eclipse Temurin 21 — Minecraft 1.21.1." }, "zh-CN" = { name = "JDK 21", description = "Eclipse Temurin 21（适用于 Minecraft 1.21.1）。" } }
+description = "Eclipse Temurin 21 — Minecraft 1.21.1."
+group = "java"
+source = { kind = "adoptium", major = 21 }
+
+[[component]]
+id = "yog.jdk.25"
+parallel_versions = true
+name = "JDK 25"
+localized = { "ru" = { name = "JDK 25", description = "Eclipse Temurin 25 — Minecraft 26.x." }, "zh-CN" = { name = "JDK 25", description = "Eclipse Temurin 25（适用于 Minecraft 26.x）。" } }
+description = "Eclipse Temurin 25 — Minecraft 26.x."
+group = "java"
+source = { kind = "adoptium", major = 25 }
+
+[[component]]
+id = "yog.symbols.runtime"
+parallel_versions = true
+name = "Yog runtime debug symbols"
+localized = { "ru" = { name = "Отладочные символы среды Yog", description = "Отладочная информация среды загрузчика: нужна отладчику и отчетам о сбоях для указания файлов и строк кода." }, "zh-CN" = { name = "Yog 运行时调试符号", description = "加载器运行时的独立调试信息，供崩溃报告和调试器定位源文件与行号。" } }
+description = "The loader runtime's debug info, split from its release: crash reports and the debugger read its code by file and line."
+group = "sdk"
+# One archive holds every platform's.
+source = { kind = "github", repo = "F000NKKK/Yog-Mod-Loader", assets = { "linux-x86_64" = "yog-runtime-symbols.zip", "linux-aarch64" = "yog-runtime-symbols.zip", "windows-x86_64" = "yog-runtime-symbols.zip", "macos-x86_64" = "yog-runtime-symbols.zip", "macos-aarch64" = "yog-runtime-symbols.zip" } }
+
+[[component]]
+id = "yog.sdk.loader"
+parallel_versions = true
+name = "Yog Mod Loader SDK"
+localized = { "ru" = { name = "Пакет SDK Yog Mod Loader", description = "Выпуск загрузчика со всеми загрузчиками и версиями Minecraft — игры, которые запускает yog run." }, "zh-CN" = { name = "Yog Mod Loader SDK", description = "包含该发行版支持的所有加载器和 Minecraft 版本，供 yog run 启动游戏时使用。" } }
+description = "A release of the loader, its every loader and Minecraft version: the games yog run starts."
+group = "sdk"
+# Its dev games build the runtime for this machine from its source.
+requires = ["rust.toolchain"]
+source = { kind = "git", repo = "F000NKKK/Yog-Mod-Loader" }

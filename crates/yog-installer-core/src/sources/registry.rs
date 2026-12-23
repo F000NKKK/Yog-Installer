@@ -352,7 +352,12 @@ source = { kind = "crate", name = "other" }
                 std::fs::read_to_string(directory.join(name)).map_err(|e| e.to_string())
             })
             .unwrap();
-        let mut expected = Catalog::test_catalog();
+        // The common test fixture deliberately exercises pre-parallel
+        // receipts; this snapshot tracks the current owner graph instead.
+        let mut expected = Catalog::parse(include_str!(
+            "../../../../catalog/test-current-fixture.toml"
+        ))
+        .unwrap();
         expected.revision = registry.revision;
         assert_eq!(
             serde_json::to_value(actual).unwrap(),

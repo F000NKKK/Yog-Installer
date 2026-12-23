@@ -35,6 +35,9 @@ jobs:
         with:
           toolchain: '1.100.0'
           components: rustfmt, clippy
+      - name: Check paired Tauri release lines
+        working-directory: yog/Yog-Installer
+        run: node .github/scripts/check-tauri-versions.mjs
       - name: Linux Tauri dependencies
         if: runner.os == 'Linux'
         run: |
