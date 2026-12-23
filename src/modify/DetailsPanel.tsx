@@ -1,3 +1,4 @@
+import { useCatalogText } from "../locales/catalogText";
 import { Icon, useT } from "substrate-platform-ui";
 import type { Component, Why, Workload } from "../api";
 import { clearable } from "./useModify";
@@ -5,7 +6,11 @@ import { clearable } from "./useModify";
 /** Installation details: each chosen workload's included and optional parts, then the individual components. */
 export function DetailsPanel({ workloads, components, reasons, versions, onSet }: { workloads: Workload[]; components: Component[]; reasons: Record<string, Why>; versions: Record<string, string[]>; onSet: (id: string, on: boolean, why: Why | undefined) => void }) {
   const t = useT();
-  const name = (id: string) => t(components.find((c) => c.id === id)?.name ?? id);
+  const text = useCatalogText();
+  const name = (id: string) => {
+    const component = components.find((c) => c.id === id);
+    return component ? text(component, "name") : id;
+  };
   const componentLabel = (id: string) => {
     const component = components.find((c) => c.id === id);
     const selected = reasons[id] && component?.versions.length
@@ -37,7 +42,7 @@ export function DetailsPanel({ workloads, components, reasons, versions, onSet }
       {workloads.map((w) => (
         <details key={w.id} open className="yi-detail">
           <summary>
-            <Icon name="chevronRight" size={11} className="yi-detail-chevron" /> {t(w.name)}
+            <Icon name="chevronRight" size={11} className="yi-detail-chevron" /> {text(w, "name")}
           </summary>
           <div className="yi-detail-heading">{t("Included")}</div>
           {w.required.map((id) => (

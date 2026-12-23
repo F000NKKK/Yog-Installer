@@ -6,7 +6,7 @@ use crate::machine::apt;
 use crate::machine::detect::{Found, System};
 use crate::plans::compat::{Conflict, Needs, RELEASE_MANIFEST};
 use crate::plans::selection::Change;
-use crate::sources::catalog::Catalog;
+use crate::sources::catalog::{Catalog, LocalizedTexts};
 use crate::sources::releases::Release;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -18,6 +18,8 @@ pub struct ProductView {
     pub id: String,
     pub name: String,
     pub description: String,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub localized: LocalizedTexts,
     pub installed: Option<String>,
     pub latest: Option<String>,
     pub update_available: bool,
@@ -64,6 +66,7 @@ pub fn products(
                 id: p.id.clone(),
                 name: p.name.clone(),
                 description: p.description.clone(),
+                localized: p.localized.clone(),
                 installed: have.map(|f| f.version.clone()),
                 latest,
                 update_available,
@@ -95,6 +98,8 @@ pub struct ComponentView {
     pub id: String,
     pub name: String,
     pub description: String,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub localized: LocalizedTexts,
     pub group: String,
     pub installed: Option<String>,
     /// Installed by the Installer (it can update and remove it).
@@ -130,6 +135,7 @@ pub fn components(
                 id: c.id.clone(),
                 name: c.name.clone(),
                 description: c.description.clone(),
+                localized: c.localized.clone(),
                 group: c.group.clone(),
                 versions: if c.parallel_versions
                     && catalog.rust_children_follow_family(&c.id).is_none()

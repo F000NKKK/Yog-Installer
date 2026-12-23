@@ -222,6 +222,7 @@ name = "Tools"
 [[component]]
 id = "compiler"
 name = "Compiler"
+localized = { ru = { name = "Компилятор" }, "zh-CN" = { name = "编译器" } }
 description = ""
 group = "tooling"
 source = { kind = "rustup", toolchain = "1.99.0" }
@@ -241,6 +242,24 @@ workloads = ["custom-workload"]
 program = "tool"
 source = { kind = "crate", name = "tool" }
 "#;
+    #[test]
+    fn owner_localized_text_survives_composition_cache_and_views() {
+        let mut fragments = [PRODUCT, GROUP].into_iter();
+        let catalog = Registry::built_in()
+            .assemble(|_| Ok(fragments.next().unwrap().into()))
+            .unwrap();
+        let component = catalog.component("compiler").unwrap();
+        assert_eq!(
+            component.localized["ru"].name.as_deref(),
+            Some("Компилятор")
+        );
+        let cache = toml::to_string(&catalog).unwrap();
+        let restored = Catalog::parse(&cache).unwrap();
+        let views =
+            crate::plans::overview::components(&restored, &[], &BTreeMap::new(), &BTreeMap::new());
+        assert_eq!(views[0].localized["zh-CN"].name.as_deref(), Some("编译器"));
+    }
+
     #[test]
     fn registry_composes_repository_owned_cross_references() {
         let registry = Registry::built_in();

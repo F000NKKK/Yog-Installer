@@ -3,7 +3,7 @@
 //! latest releases of Yog's own repos — from the same answers.
 
 use crate::machine::apt;
-use crate::sources::catalog::{Catalog, Source};
+use crate::sources::catalog::{Catalog, LocalizedTexts, Source};
 use crate::sources::releases::Release;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -19,6 +19,8 @@ const NEWS_MAX: usize = 6;
 pub struct News {
     /// What it's a release of (`Yog IDLE`).
     pub of: String,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub localized: LocalizedTexts,
     pub version: String,
     pub title: Option<String>,
     pub published: Option<String>,
@@ -105,14 +107,21 @@ pub fn fetch(catalog: &Catalog) -> Latest {
                     out.apt_releases.insert(id.clone(), release);
                 }
                 if matches!(source, Source::Github { .. } | Source::Git { .. }) {
-                    out.news
-                        .extend(list.iter().take(NEWS_PER_SOURCE).map(|r| News {
+                    out.news.extend(list.iter().take(NEWS_PER_SOURCE).map(|r| {
+                        News {
                             of: name.clone(),
+                            localized: catalog
+                                .product(&id)
+                                .map(|p| &p.localized)
+                                .or_else(|| catalog.component(&id).map(|c| &c.localized))
+                                .cloned()
+                                .unwrap_or_default(),
                             version: r.version.clone(),
                             title: r.title.clone(),
                             published: r.published.clone(),
                             url: r.notes_url.clone(),
-                        }));
+                        }
+                    }));
                 }
                 if catalog.component(&id).is_some_and(|c| c.parallel_versions) {
                     out.parallel.insert(

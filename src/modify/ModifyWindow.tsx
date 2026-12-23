@@ -1,3 +1,4 @@
+import { useCatalogText } from "../locales/catalogText";
 import { installerError } from "../locales/installerError";
 import { useEffect, useState } from "react";
 import { Button, IconButton, Icon, SelectField, Tab, useT } from "substrate-platform-ui";
@@ -33,6 +34,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
   onClose: () => void;
 }) {
   const t = useT();
+  const text = useCatalogText();
   const [page, setPage] = useState<Page>("workloads");
   const { selection, plan, reasons, error, toggleWorkload, setComponent, setVersion } = useModify(product.id);
   const installing = product.installed === null;
@@ -57,10 +59,10 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
   ];
 
   return (
-    <div className="yi-modify" role="dialog" aria-label={t(product.name)}>
+    <div className="yi-modify" role="dialog" aria-label={text(product, "name")}>
       <header className="yi-modify-header" data-tauri-drag-region>
         <span data-tauri-drag-region>
-          {installing ? t("Installing") : t("Modifying")} — {t(product.name)} — {product.installed ?? product.latest}
+          {installing ? t("Installing") : t("Modifying")} — {text(product, "name")} — {product.installed ?? product.latest}
         </span>
         <IconButton title={t("Close")} onClick={onClose}>
           <Icon name="close" />

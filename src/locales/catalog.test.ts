@@ -77,10 +77,8 @@ describe("language parity", () => {
     }
   });
 
-  it("translates every static app message and every catalog title and description", () => {
+  it("translates every static application message", () => {
     const keys = appKeys();
-    const catalog = readFileSync("catalog/test-fixture.toml", "utf8");
-    for (const field of catalog.matchAll(/^(?:name|description) = "([^"]+)"$/gm)) keys.add(field[1]);
     const missing = [...keys].filter((key) => !Object.prototype.hasOwnProperty.call(ru, key));
     expect(missing.sort()).toEqual([]);
   });

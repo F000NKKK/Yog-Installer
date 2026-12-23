@@ -23,6 +23,8 @@ overrides — our loader checkout, a JDK of its own, the NVIDIA card — go in
 
 ## The channel (catalog)
 
+Catalog entries may carry `localized = { ru = { name = "…" }, "zh-CN" = { name = "…", description = "…" } }`. Display text belongs to the repository defining the product, workload, component or group, not to the Installer. Names are not identities. The UI resolves the current language and falls back to the entry's source text; these values never register or override application translation keys.
+
 The installer embeds only a discovery registry (`catalog/registry.toml`):
 the installer itself and approved repository/asset coordinates. Each owning
 repository publishes its own schema-1 `installer-catalog.toml` release

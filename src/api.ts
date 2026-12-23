@@ -2,10 +2,14 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { invokeCommand } from "substrate-platform-ui";
 import { events, installer } from "./host.generated";
 
+/** Localized display text is supplied by each catalog entry's owning repository. */
+export type LocalizedTexts = Record<string, { name?: string; description?: string }>;
+
 /** `overview::ProductView` — a product card. */
 export interface Product {
   id: string;
   name: string;
+  localized?: LocalizedTexts;
   description: string;
   installed: string | null;
   latest: string | null;
@@ -29,6 +33,7 @@ export interface ComponentVersion {
 export interface Component {
   id: string;
   name: string;
+  localized?: LocalizedTexts;
   description: string;
   group: string;
   installed: string | null;
@@ -42,11 +47,13 @@ export interface Component {
 export interface Group {
   id: string;
   name: string;
+  localized?: LocalizedTexts;
 }
 
 export interface Workload {
   id: string;
   name: string;
+  localized?: LocalizedTexts;
   description: string;
   icon: string | null;
   required: string[];
@@ -57,6 +64,7 @@ export interface Workload {
 /** `latest::News` — a release in the developer news. */
 export interface News {
   of: string;
+  localized?: LocalizedTexts;
   version: string;
   title: string | null;
   published: string | null;

@@ -191,16 +191,33 @@ impl Source {
     }
 }
 
+/// Optional display text owned by the repository defining an entry.
+/// It never changes component identity or participates in dependency resolution.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalizedText {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+pub type LocalizedTexts = BTreeMap<String, LocalizedText>;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Group {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub localized: LocalizedTexts,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Product {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub localized: LocalizedTexts,
     pub description: String,
     pub workloads: Vec<String>,
     /// The program that starts it (on macOS, the `.app` inside its package).
@@ -215,6 +232,8 @@ pub struct Product {
 pub struct Workload {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub localized: LocalizedTexts,
     pub description: String,
     #[serde(default)]
     pub icon: Option<String>,
@@ -242,6 +261,8 @@ impl Workload {
 pub struct Component {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub localized: LocalizedTexts,
     pub description: String,
     pub group: String,
     /// Components it can't work without.

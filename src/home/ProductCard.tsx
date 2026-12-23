@@ -1,3 +1,4 @@
+import { useCatalogText } from "../locales/catalogText";
 import { Button, ContextMenu, Icon, useContextMenu, openLink, useT } from "substrate-platform-ui";
 import type { Product } from "../api";
 import { formatBytes } from "../format";
@@ -18,6 +19,7 @@ export interface ProductActions {
 /** A product as Visual Studio Installer shows one: installed (Installed tab) or to install (Available). */
 export function ProductCard({ product, op, busy, updatingApt = false, actions }: { product: Product; op: Operation | null; busy: boolean; updatingApt?: boolean; actions: ProductActions }) {
   const t = useT();
+  const text = useCatalogText();
   const more = useContextMenu<void>();
   const installed = product.installed !== null;
   const running = op !== null && op.finished === null;
@@ -27,9 +29,9 @@ export function ProductCard({ product, op, busy, updatingApt = false, actions }:
     <article className="yi-card">
       <div className="yi-card-icon">{product.icon ? <img src={product.icon} alt="" width={40} height={40} /> : <Icon name="package" size={36} />}</div>
       <div className="yi-card-main">
-        <h2 className="yi-card-name">{product.name}</h2>
+        <h2 className="yi-card-name">{text(product, "name")}</h2>
         {version && <div className="yi-card-version">{version}{product.aptManaged ? ` · ${t("Managed by APT")}` : ""}</div>}
-        <p className="yi-card-description">{t(product.description)}</p>
+        <p className="yi-card-description">{text(product, "description")}</p>
         {product.notesUrl && (
           <button type="button" className="yi-link" onClick={() => void openLink(product.notesUrl as string)}>
             {t("Release notes")}

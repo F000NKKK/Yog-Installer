@@ -1,3 +1,4 @@
+import { useCatalogText } from "./locales/catalogText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, DialogHost, NotificationHost, Tab, confirmDialog, notify, resolvedLocale, useLocale, useT } from "substrate-platform-ui";
 import { api, type Product, type Selection, type Snapshot } from "./api";
@@ -18,6 +19,7 @@ const DEFAULT_SETTINGS: ModifySettings = { mode: "installWhileDownloading", keep
 /** Yog Installer's window: the Installed and Available products, as Visual Studio Installer's. */
 export default function App() {
   const t = useT();
+  const text = useCatalogText();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [page, setPage] = useState<Page>("installed");
@@ -68,7 +70,7 @@ export default function App() {
       if (p.aptFromGithub) {
         if (!approved || !await confirmDialog({
           title: t("Update from GitHub"),
-          message: t("Download {product} {version} from the official GitHub release and upgrade the installed package with APT?", { product: p.name, version: approved }),
+          message: t("Download {product} {version} from the official GitHub release and upgrade the installed package with APT?", { product: text(p, "name"), version: approved }),
           confirmLabel: t("Update from GitHub"),
         })) return;
       }
@@ -87,7 +89,7 @@ export default function App() {
   }
 
   async function uninstall(p: Product) {
-    const sure = await confirmDialog({ title: t("Uninstall"), message: t("Uninstall {product}? Its components stay: other products may use them.", { product: p.name }), confirmLabel: t("Uninstall") });
+    const sure = await confirmDialog({ title: t("Uninstall"), message: t("Uninstall {product}? Its components stay: other products may use them.", { product: text(p, "name") }), confirmLabel: t("Uninstall") });
     if (sure) await guard(api.uninstall(p.id));
   }
 
