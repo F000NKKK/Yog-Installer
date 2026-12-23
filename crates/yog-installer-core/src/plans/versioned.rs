@@ -1,9 +1,10 @@
 //! Resolve a product's selected component instances against actual release data.
 
 use crate::machine::detect::Found;
+use crate::plans::compat::{Needs, RELEASE_MANIFEST, ReleaseManifest, meets};
 use crate::plans::engine::Plan;
 use crate::plans::ownership::{Ownership, OwnershipChange};
-use crate::plans::selection::{self, Change, Selection};
+use crate::plans::selection::{self, Change, Selection, Why};
 use crate::sources::catalog::Catalog;
 use crate::sources::releases::Release;
 use std::collections::BTreeMap;
@@ -16,6 +17,61 @@ pub struct Planning<'a> {
     pub ownership: &'a Ownership,
 }
 
+/// A system-managed upgrade stages dependencies but not the new active
+/// profile. The profile may change only after the package manager succeeds.
+pub struct AptTransition {
+    pub stage: Plan,
+    product: String,
+    from: String,
+    to: String,
+    previous: Ownership,
+    target: Selection,
+}
+
+impl AptTransition {
+    /// Check actual inventory again after staging and after the package
+    /// manager. A concurrent modification may never be silently overwritten.
+    pub fn verify(
+        &self,
+        installed: &[Found],
+        ownership: &Ownership,
+        upgraded: bool,
+    ) -> Result<(), String> {
+        let version = if upgraded { &self.to } else { &self.from };
+        if ownership != &self.previous
+            || !installed
+                .iter()
+                .any(|f| f.id == self.product && &f.version == version && !f.managed)
+        {
+            return Err("The installation plan changed. Review it and try again.".into());
+        }
+        for (id, version) in self.stage.profile_versions.iter().flatten() {
+            if id != &self.product
+                && !installed
+                    .iter()
+                    .any(|f| &f.id == id && &f.version == version)
+            {
+                return Err("A required component changed during the system-managed upgrade. Review the installed components and try again.".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// The caller can commit this only after verifying the installed target.
+    pub fn finish(
+        &self,
+        installed: &[Found],
+        ownership: &Ownership,
+    ) -> Result<OwnershipChange, String> {
+        self.verify(installed, ownership, true)?;
+        Ok(OwnershipChange {
+            product: self.product.clone(),
+            selection: Some(self.target.clone()),
+            external: Ownership::external_bindings(&self.target, installed),
+        })
+    }
+}
+
 impl Planning<'_> {
     fn parallel_component(&self, id: &str) -> bool {
         self.catalog
@@ -23,13 +79,114 @@ impl Planning<'_> {
             .is_some_and(|c| c.parallel_versions)
     }
 
+    /// The version which would be running after this plan. A system-owned
+    /// installation stays on its actual version until an explicit APT upgrade.
+    fn target_version(&self, product: &str) -> Option<&str> {
+        let installed = self.installed.iter().find(|f| f.id == product);
+        let newest = self.newest.get(product);
+        match (installed, newest) {
+            (Some(f), Some(r))
+                if f.managed && crate::plans::compat::compare(&r.version, &f.version).is_gt() =>
+            {
+                Some(&r.version)
+            }
+            (Some(f), _) => Some(&f.version),
+            (None, Some(r)) => Some(&r.version),
+            _ => None,
+        }
+    }
+
+    fn historical(&self, product: &str) -> Needs {
+        self.catalog
+            .product(product)
+            .and_then(|p| p.historical_requirements.get(self.target_version(product)?))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn release_needs(
+        &self,
+        product: &str,
+        read: impl FnOnce(&str, &crate::sources::releases::Asset) -> Result<ReleaseManifest, String>,
+    ) -> Result<Needs, String> {
+        let mut needs = self.historical(product);
+        let version = self
+            .target_version(product)
+            .ok_or("No compatible product release is available.")?;
+        let release = self
+            .newest
+            .get(product)
+            .filter(|r| r.version == version)
+            .or_else(|| {
+                self.parallel
+                    .get(product)?
+                    .iter()
+                    .find(|r| r.version == version)
+            });
+        if let Some(asset) = release.and_then(|r| r.asset(RELEASE_MANIFEST)) {
+            let item = crate::plans::engine::item(self.catalog, product)
+                .ok_or("Product is not in the catalog.")?;
+            let (crate::sources::catalog::Source::Github { repo, .. }
+            | crate::sources::catalog::Source::Git { repo }) = item.source()
+            else {
+                return Err("Release compatibility metadata has no repository origin.".into());
+            };
+            needs.refine(&read(repo, asset)?.needs(product));
+        }
+        Ok(needs)
+    }
+
+    /// Build a live product plan from its verified release manifest and owner
+    /// constraints. The normal preview and apply compatibility checks still run.
+    pub fn build_for_release(
+        &self,
+        product: &str,
+        selection: &Selection,
+    ) -> Result<(Plan, BTreeMap<String, Why>), String> {
+        let needs = self.release_needs(product, crate::plans::overview::read_release_manifest)?;
+        self.build_with_needs(product, selection, &needs)
+    }
+
     pub fn build(&self, product: &str, selection: &Selection) -> Result<Plan, String> {
+        self.build_with_needs(product, selection, &self.historical(product))
+            .map(|(plan, _)| plan)
+    }
+
+    pub(crate) fn build_with_needs(
+        &self,
+        product: &str,
+        selection: &Selection,
+        needs: &Needs,
+    ) -> Result<(Plan, BTreeMap<String, Why>), String> {
         if self.catalog.product(product).is_none() {
             return Err("Product is not in the catalog.".into());
         }
-        if !self.installed.iter().any(|f| f.id == product) && !self.newest.contains_key(product) {
+        if self.target_version(product).is_none() {
             return Err("No compatible product release is available.".into());
         }
+
+        // Manifest-declared component dependencies are mandatory for this
+        // exact release, not for all releases sharing a workload.
+        let mut effective = selection.clone();
+        let mut reasons = effective.reasons(self.catalog);
+        for id in needs.requires.keys() {
+            if self.catalog.component(id).is_some() {
+                effective.checked.insert(id.clone());
+            }
+        }
+        let required = effective.reasons(self.catalog);
+        reasons.extend(required);
+        for id in needs.requires.keys() {
+            if self.catalog.component(id).is_some() {
+                reasons.insert(
+                    id.clone(),
+                    Why::RequiredBy {
+                        component: product.into(),
+                    },
+                );
+            }
+        }
+        let selection = &effective;
         let mut wanted = selection.components(self.catalog);
         wanted.insert(product.to_owned());
         let newest = self
@@ -58,7 +215,14 @@ impl Planning<'_> {
             compatibility_releases: BTreeMap::new(),
             ownership: None,
         };
-        for id in selection::in_order(self.catalog, &wanted) {
+        let mut order = selection::in_order(self.catalog, &wanted);
+        // Keep a working old editor until its replacement's dependencies
+        // were installed successfully.
+        if !needs.requires.is_empty() {
+            order.retain(|id| id != product);
+            order.push(product.into());
+        }
+        for id in order {
             if let Some(root) = self.catalog.rust_children_follow_family(&id) {
                 let versions = normal
                     .versions
@@ -68,7 +232,12 @@ impl Planning<'_> {
                 normal.versions.insert(id.clone(), versions);
             }
             if self.parallel_component(&id) {
-                self.add_instances(&id, &mut normal, &mut plan)?;
+                self.add_instances(
+                    &id,
+                    &mut normal,
+                    &mut plan,
+                    needs.requires.get(&id).map(String::as_str),
+                )?;
             } else if let Some(change) = ordinary
                 .iter()
                 .find(|c| c.id() == id && !matches!(c, Change::Remove { .. }))
@@ -105,7 +274,110 @@ impl Planning<'_> {
                 external,
             });
         }
-        Ok(plan)
+        Ok((plan, reasons))
+    }
+
+    /// Prepare a target-specific APT transition. Existing components remain
+    /// physically installed and the old product's ownership is not written.
+    pub fn stage_apt_upgrade(
+        &self,
+        product: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<Option<AptTransition>, String> {
+        self.stage_apt_upgrade_with(
+            product,
+            from,
+            to,
+            crate::plans::overview::read_release_manifest,
+        )
+    }
+
+    pub(crate) fn stage_apt_upgrade_with(
+        &self,
+        product: &str,
+        from: &str,
+        to: &str,
+        read: impl FnOnce(&str, &crate::sources::releases::Asset) -> Result<ReleaseManifest, String>,
+    ) -> Result<Option<AptTransition>, String> {
+        let mut future_inventory = self.installed.to_vec();
+        let package = future_inventory
+            .iter_mut()
+            .find(|f| f.id == product && f.version == from && !f.managed)
+            .ok_or("The installation plan changed. Review it and try again.")?;
+        package.version = to.into();
+        let future = Planning {
+            catalog: self.catalog,
+            installed: &future_inventory,
+            newest: self.newest,
+            parallel: self.parallel,
+            ownership: self.ownership,
+        };
+        let needs = future.release_needs(product, read)?;
+        if needs.requires.is_empty() {
+            return Ok(None);
+        }
+        let mut target = self
+            .ownership
+            .selection(self.catalog, product, self.installed);
+        // Only install target-required components (and their dependencies), not
+        // unrelated workloads. An explicit package upgrade authorizes the new
+        // required bindings, but not deletion of existing physical versions.
+        let mut selected = Selection {
+            checked: needs.requires.keys().cloned().collect(),
+            ..Default::default()
+        };
+        let wanted = selected.components(self.catalog);
+        for id in &wanted {
+            if let Some(pins) = target.versions.get(id) {
+                let compatible = pins
+                    .iter()
+                    .filter(|v| needs.requires.get(id).is_none_or(|req| meets(v, req)))
+                    .cloned()
+                    .collect::<std::collections::BTreeSet<_>>();
+                if !compatible.is_empty() {
+                    selected.versions.insert(id.clone(), compatible);
+                }
+            }
+        }
+        let (mut stage, _) = future.build_with_needs(product, &selected, &needs)?;
+        if stage
+            .changes
+            .iter()
+            .any(|change| matches!(change, Change::Update { .. }))
+        {
+            return Err("The system-managed upgrade requires replacing a shared component. Update it explicitly before upgrading the product.".into());
+        }
+        stage
+            .changes
+            .retain(|change| matches!(change, Change::Install { .. }));
+        // No old profile or package is touched by staging. Only the exact
+        // target's selected component versions are merged after APT succeeds.
+        let normalized = stage
+            .ownership
+            .take()
+            .and_then(|own| own.selection)
+            .unwrap_or(selected);
+        target.checked.extend(normalized.checked);
+        target.versions.extend(normalized.versions);
+        // A removed old pin must not survive if the target selects a different version.
+        for (id, version) in stage.profile_versions.iter().flatten() {
+            if id != product && self.parallel_component(id) {
+                target
+                    .versions
+                    .entry(id.clone())
+                    .or_default()
+                    .insert(version.clone());
+            }
+        }
+        Ok(Some(AptTransition {
+            stage,
+            product: product.into(),
+            from: from.into(),
+            to: to.into(),
+            previous: self.ownership.clone(),
+            target,
+        }))
     }
 
     /// Compatibility preflight for an exact system-managed update. Never
@@ -229,18 +501,28 @@ impl Planning<'_> {
         id: &str,
         selection: &mut Selection,
         plan: &mut Plan,
+        requirement: Option<&str>,
     ) -> Result<(), String> {
+        // Explicit pins are never changed. For a fresh selection, use the
+        // newest compatible installed/published version, not the global latest.
         let versions = selection.versions.entry(id.to_owned()).or_insert_with(|| {
-            self.newest
+            let published = self
+                .parallel
                 .get(id)
-                .map(|r| r.version.clone())
-                .or_else(|| {
-                    self.installed
-                        .iter()
-                        .filter(|f| f.id == id)
-                        .max_by(|a, b| crate::plans::compat::compare(&a.version, &b.version))
-                        .map(|f| f.version.clone())
-                })
+                .into_iter()
+                .flatten()
+                .map(|r| &r.version)
+                .chain(self.newest.get(id).map(|r| &r.version));
+            let installed = self
+                .installed
+                .iter()
+                .filter(|f| f.id == id)
+                .map(|f| &f.version);
+            published
+                .chain(installed)
+                .filter(|v| requirement.is_none_or(|req| meets(v, req)))
+                .max_by(|a, b| crate::plans::compat::compare(a, b))
+                .cloned()
                 .into_iter()
                 .collect()
         });
@@ -329,6 +611,177 @@ fn valid_version(version: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_release_needs_select_compatible_defaults_without_replacing_pins() {
+        let catalog = Catalog::parse(r#"
+[[group]]
+id = "tools"
+name = "Tools"
+[[product]]
+id = "editor"
+name = "Editor"
+description = ""
+program = "editor"
+workloads = ["work"]
+historical_requirements = { "2.9.0" = { requires = { cli = ">=0.60, <0.61" } } }
+source = { kind = "github", repo = "owner/editor", assets = {} }
+[[product]]
+id = "preview"
+name = "Preview"
+description = ""
+program = "preview"
+workloads = ["work"]
+source = { kind = "github", repo = "owner/editor", assets = {} }
+[[workload]]
+id = "work"
+name = "Work"
+description = ""
+required = ["cli"]
+optional = ["analyzer"]
+[[component]]
+id = "cli"
+name = "CLI"
+description = ""
+group = "tools"
+parallel_versions = true
+source = { kind = "crate", name = "cli", executable = { name = "cli", version_prefix = "cli " } }
+[[component]]
+id = "analyzer"
+name = "Analyzer"
+description = ""
+group = "tools"
+parallel_versions = true
+source = { kind = "crate", name = "analyzer", executable = { name = "analyzer", version_prefix = "analyzer " } }
+"#).unwrap();
+        let mut old = found("editor", "2.9.0");
+        old.managed = false; // APT-owned stable doesn't silently upgrade.
+        let installed = [old, found("cli", "0.60.1"), found("cli", "0.61.0")];
+        let mut new_release = Release::bare("3.0.0");
+        new_release.assets.push(crate::sources::releases::Asset {
+            name: RELEASE_MANIFEST.into(),
+            url: "https://github.com/owner/editor/releases/download/v3.0.0/yog-release.json".into(),
+            size: 1,
+            sha256: Some("a".repeat(64)),
+        });
+        let newest = [
+            ("editor".into(), new_release.clone()),
+            ("preview".into(), new_release),
+            ("cli".into(), Release::bare("0.61.0")),
+            ("analyzer".into(), Release::bare("0.1.0")),
+        ]
+        .into();
+        let parallel = [
+            (
+                "cli".into(),
+                vec![Release::bare("0.61.0"), Release::bare("0.60.1")],
+            ),
+            ("analyzer".into(), vec![Release::bare("0.1.0")]),
+        ]
+        .into();
+        let ownership = Ownership::default();
+        let planning = Planning {
+            catalog: &catalog,
+            installed: &installed,
+            newest: &newest,
+            parallel: &parallel,
+            ownership: &ownership,
+        };
+        // Old release has no descriptor in release inventory, but its owner
+        // cap still applies even with the new CLI installed globally.
+        let old = planning
+            .build_for_release("editor", &Selection::default())
+            .unwrap()
+            .0;
+        assert_eq!(old.profile_versions.as_ref().unwrap()["cli"], "0.60.1");
+        assert!(
+            !old.profile_versions
+                .as_ref()
+                .unwrap()
+                .contains_key("analyzer")
+        );
+        assert!(
+            crate::plans::overview::conflicts(&catalog, &old, &installed)
+                .unwrap()
+                .is_empty()
+        );
+
+        let descriptor: ReleaseManifest =
+            serde_json::from_str(r#"{"requires":{"cli":">=0.61.0","analyzer":">=0.1.0"}}"#)
+                .unwrap();
+        let needs = planning
+            .release_needs("preview", |repo, asset| {
+                assert_eq!(repo, "owner/editor");
+                assert_eq!(asset.name, RELEASE_MANIFEST);
+                Ok(descriptor)
+            })
+            .unwrap();
+        let (new, reasons) = planning
+            .build_with_needs("preview", &Selection::default(), &needs)
+            .unwrap();
+        assert_eq!(new.profile_versions.as_ref().unwrap()["cli"], "0.61.0");
+        assert_eq!(new.profile_versions.as_ref().unwrap()["analyzer"], "0.1.0");
+        assert_eq!(
+            new.changes.iter().map(Change::id).collect::<Vec<_>>(),
+            ["analyzer", "preview"]
+        );
+        assert_eq!(
+            reasons["analyzer"],
+            Why::RequiredBy {
+                component: "preview".into()
+            }
+        );
+
+        // An explicitly pinned old profile may not be changed behind the UI.
+        let explicit = Selection {
+            versions: [("cli".into(), ["0.60.1".into()].into())].into(),
+            ..Default::default()
+        };
+        let pinned = planning
+            .build_with_needs("preview", &explicit, &needs)
+            .unwrap()
+            .0;
+        assert_eq!(pinned.profile_versions.as_ref().unwrap()["cli"], "0.60.1");
+        let transition = planning
+            .stage_apt_upgrade_with("editor", "2.9.0", "3.0.0", |_, _| {
+                serde_json::from_str(r#"{"requires":{"cli":">=0.61.0","analyzer":">=0.1.0"}}"#)
+                    .map_err(|e| e.to_string())
+            })
+            .unwrap()
+            .unwrap();
+        assert!(transition.stage.ownership.is_none());
+        assert_eq!(
+            transition
+                .stage
+                .changes
+                .iter()
+                .map(Change::id)
+                .collect::<Vec<_>>(),
+            ["analyzer"]
+        );
+        let mut staged = installed.to_vec();
+        staged.push(found("analyzer", "0.1.0"));
+        // Simulates stage success, package failure: no ownership commit is available.
+        assert!(transition.verify(&staged, &ownership, false).is_ok());
+        assert!(transition.finish(&staged, &ownership).is_err());
+        staged[0].version = "3.0.0".into();
+        let committed = transition.finish(&staged, &ownership).unwrap();
+        let target = committed.selection.unwrap();
+        assert_eq!(target.versions["cli"], ["0.61.0".to_owned()].into());
+        assert_eq!(target.versions["analyzer"], ["0.1.0".to_owned()].into());
+
+        let explicit_new = Selection {
+            versions: [("cli".into(), ["0.61.0".into()].into())].into(),
+            ..Default::default()
+        };
+        let rejected = planning.build("editor", &explicit_new).unwrap();
+        assert_eq!(
+            crate::plans::overview::conflicts(&catalog, &rejected, &installed).unwrap()[0]
+                .found
+                .as_deref(),
+            Some("0.61.0")
+        );
+    }
 
     fn found(id: &str, version: &str) -> Found {
         Found {

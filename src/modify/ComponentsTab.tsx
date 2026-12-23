@@ -40,7 +40,7 @@ export function ComponentsTab({ components, groups, reasons, onSet, versions, on
                 {on && c.versions.length > 0 && <div className="yi-component-versions" aria-label={t("Component versions")}>
                   {c.versions.map((v) => <CheckField key={v.version} checked={chosen.includes(v.version)}
                     disabled={chosen.includes(v.version) && chosen.length === 1}
-                    onChange={(checked) => onSetVersion(c.id, v.version, checked, c.latest ?? c.installed)}
+                    onChange={(checked) => onSetVersion(c.id, v.version, checked, chosen[0] ?? c.latest ?? c.installed)}
                     label={<span>{v.version}{v.minimumRust && <span className="yi-component-meta"> · {t("Rust {version} or newer", { version: v.minimumRust })}</span>}{v.installed && <span className="yi-component-meta"> · {t("Installed")}</span>}</span>} />)}
                 </div>}
                 </div>

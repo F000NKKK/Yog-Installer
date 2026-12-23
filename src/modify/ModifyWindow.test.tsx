@@ -72,3 +72,49 @@ it("keeps component choices visible and Apply disabled until the compiler confli
     delete settings.IS_REACT_ACT_ENVIRONMENT;
   }
 });
+
+it("shows the exact release's resolved CLI version, not the global latest, and its mandatory components", async () => {
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const settings = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  settings.IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers();
+  setLocale("en");
+  const product: Product = { id: "editor", name: "Editor", description: "", installed: "2.9.0", latest: "2.9.0", updateAvailable: false, aptManaged: true, aptFromGithub: false, notesUrl: null, program: null, size: null, icon: null };
+  const cli: Component = { id: "cli", name: "CLI", description: "", group: "tools", installed: "0.61.0", latest: "0.61.0", managed: true, requiredVersion: null, size: null, versions: [
+    { version: "0.61.0", installed: true, published: true },
+    { version: "0.60.0", installed: false, published: true },
+  ]};
+  const snapshot: Snapshot = { version: "2.0.0", home: "/home/dev/.yog", cache: "/tmp", products: [product], components: [cli], groups: [{ id: "tools", name: "Tools" }], workloads: [], productWorkloads: [], installerUpdate: null, pending: null, news: [], problems: [] };
+  vi.spyOn(api, "selectionOf").mockResolvedValue({ workloads: [], checked: [], unchecked: [], versions: {} });
+  vi.spyOn(api, "plan").mockResolvedValue({
+    fingerprint: "old-release",
+    changes: [{kind:"install",id:"cli",version:"0.60.0"}],
+    selectionChanged: true, downloadBytes: 0,
+    reasons: { cli: { kind: "requiredBy", component: "editor" } },
+    resolvedVersions: { cli: "0.60.0" },
+    conflicts: [],
+  });
+  try {
+    await act(async () => { root.render(<ModifyWindow product={product} snapshot={snapshot}
+      settings={{ mode: "installWhileDownloading", keepDownloads: false }} onSettings={() => {}} onApply={async () => {}} onClose={() => {}} />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+    await act(async () => { box.querySelectorAll<HTMLButtonElement>(".yi-modify-tabs button")[1].click(); });
+    const versions = box.querySelectorAll<HTMLInputElement>(".yi-component-versions input");
+    expect(versions).toHaveLength(2);
+    expect(versions[0].checked).toBe(false);
+    expect(versions[1].checked).toBe(true);
+    expect(box.querySelector<HTMLInputElement>(".yi-component input")?.disabled).toBe(true);
+    await act(async () => { versions[0].click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+    expect(api.plan).toHaveBeenLastCalledWith("editor", expect.objectContaining({ versions: { cli: ["0.60.0", "0.61.0"] } }));
+  } finally {
+    await act(async () => { root.unmount(); });
+    box.remove();
+    setLocale(null);
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    delete settings.IS_REACT_ACT_ENVIRONMENT;
+  }
+});

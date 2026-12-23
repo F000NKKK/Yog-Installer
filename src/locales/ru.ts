@@ -114,6 +114,8 @@ export const ru = {
   "Could not refresh the installer catalog: {details}": "Не удалось обновить каталог установщика: {details}",
   "Could not install Yog Installer itself: {details}": "Не удалось выполнить самоустановку Yog Installer: {details}",
   "Version {version} is no longer published.": "Версия {version} больше не опубликована.",
+  "A required component changed during the system-managed upgrade. Review the installed components and try again.": "Необходимый компонент изменился во время системного обновления. Проверьте установленные компоненты и повторите попытку.",
+  "The system-managed upgrade requires replacing a shared component. Update it explicitly before upgrading the product.": "Для системного обновления необходимо заменить общий компонент. Обновите его отдельно перед обновлением продукта.",
   "The installation plan changed. Review it and try again.": "План установки изменился. Проверьте его и повторите попытку.",
   "Another operation is running.": "Уже выполняется другая операция.",
   "Product is not in the catalog.": "Продукт отсутствует в каталоге.",

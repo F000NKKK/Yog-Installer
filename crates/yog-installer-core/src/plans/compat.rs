@@ -20,6 +20,21 @@ pub struct Needs {
     pub requires: BTreeMap<String, String>,
 }
 
+impl Needs {
+    /// A later constraint refines the existing one; neither may be discarded.
+    pub fn refine(&mut self, other: &Self) {
+        for (dependency, requirement) in &other.requires {
+            self.requires
+                .entry(dependency.clone())
+                .and_modify(|common| {
+                    common.push_str(", ");
+                    common.push_str(requirement);
+                })
+                .or_insert_with(|| requirement.clone());
+        }
+    }
+}
+
 /// A release repository may publish several independently selectable components.
 /// Requirements common to every entry and entry-specific requirements are distinct.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -34,19 +49,13 @@ pub struct ReleaseManifest {
 impl ReleaseManifest {
     /// Entry requirements refine common requirements; both must hold.
     pub fn needs(&self, id: &str) -> Needs {
-        let mut requires = self.requires.clone();
+        let mut needs = Needs {
+            requires: self.requires.clone(),
+        };
         if let Some(entry) = self.components.get(id) {
-            for (dependency, requirement) in &entry.requires {
-                requires
-                    .entry(dependency.clone())
-                    .and_modify(|common| {
-                        common.push_str(", ");
-                        common.push_str(requirement);
-                    })
-                    .or_insert_with(|| requirement.clone());
-            }
+            needs.refine(entry);
         }
-        Needs { requires }
+        needs
     }
 }
 

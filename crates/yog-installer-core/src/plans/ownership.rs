@@ -53,7 +53,13 @@ impl Ownership {
             .get(product)
             .cloned()
             .unwrap_or_else(|| Selection::of_installed(catalog, product, installed));
-        // Legacy selections predate pins: conservatively claim every installed
+        let historical = installed.iter().find(|f| f.id == product).and_then(|f| {
+            catalog
+                .product(product)?
+                .historical_requirements
+                .get(&f.version)
+        });
+        // Legacy selections predate pins: conservatively claim every compatible installed
         // instance of a selected parallel component until the user chooses.
         for id in selection.components(catalog) {
             if catalog.component(&id).is_some_and(|c| c.parallel_versions)
@@ -61,7 +67,12 @@ impl Ownership {
             {
                 let versions: BTreeSet<_> = installed
                     .iter()
-                    .filter(|f| f.id == id)
+                    .filter(|f| {
+                        f.id == id
+                            && historical.and_then(|n| n.requires.get(&id)).is_none_or(
+                                |requirement| crate::plans::compat::meets(&f.version, requirement),
+                            )
+                    })
                     .map(|f| f.version.clone())
                     .collect();
                 if !versions.is_empty() {

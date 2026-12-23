@@ -225,6 +225,10 @@ pub struct Product {
     /// Its icon (a PNG's URL), for its card and its desktop entry.
     #[serde(default)]
     pub icon: Option<String>,
+    /// Additional requirements for exact previously published release versions.
+    /// A repository may tighten historical contracts without replacing their assets.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub historical_requirements: BTreeMap<String, crate::plans::compat::Needs>,
     pub source: Source,
 }
 
@@ -598,6 +602,31 @@ impl Catalog {
         for p in &self.products {
             if let Some(w) = p.workloads.iter().find(|w| self.workload(w).is_none()) {
                 return Err(missing("workload", &p.id, w));
+            }
+            for (version, needs) in &p.historical_requirements {
+                if version.is_empty()
+                    || version == "."
+                    || version == ".."
+                    || !version.bytes().all(|c| {
+                        c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'+' | b'_')
+                    })
+                {
+                    return Err(format!(
+                        "catalog: {} has invalid historical release version",
+                        p.id
+                    ));
+                }
+                for (id, requirement) in &needs.requires {
+                    if self.component(id).is_none() {
+                        return Err(missing("component", &p.id, id));
+                    }
+                    if semver::VersionReq::parse(requirement).is_err() {
+                        return Err(format!(
+                            "catalog: {} has invalid historical version requirement",
+                            p.id
+                        ));
+                    }
+                }
             }
         }
         for w in &self.workloads {

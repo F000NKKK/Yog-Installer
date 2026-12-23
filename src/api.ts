@@ -129,6 +129,7 @@ export interface PlanView {
   changes: Change[];
   selectionChanged: boolean;
   reasons: Record<string, Why>;
+  resolvedVersions?: Record<string, string>;
   downloadBytes: number;
   conflicts: Conflict[];
   compatibilityError?: string | null;

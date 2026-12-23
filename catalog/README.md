@@ -96,6 +96,31 @@ with missing or incorrect digests, invalid origin or excessive size (1 MiB).
 A release without a compatibility descriptor has no declared extra constraints;
 a declared but unreadable descriptor is not permission to install.
 
+The product's owning catalog may refine an already-published release by
+exact normalized release identity, for example:
+
+```toml
+historical_requirements = { "2.9.0" = { requires = { "example.cli" = ">=0.60.0, <0.61.0" } } }
+```
+
+The map belongs to the product record; it combines with the original
+descriptor and also applies to an older release that had no descriptor.
+Use exact release identities (without a leading `v`); timestamped channel
+tags remain unchanged. Other repositories may not declare these refinements
+for a product they do not publish. New release descriptors must describe
+their complete own requirements. Components declared by the exact target
+release are required in its installation plan even if optional in a shared
+workload. An unpinned isolated component defaults to the newest compatible
+version; an explicit pin is never silently replaced.
+
+For an explicit system-managed upgrade, the Installer resolves the target
+release and stages only its required component installations. It leaves the
+old package, physical versions and profile receipt untouched during staging.
+It checks the package and inventory again immediately before the package
+manager runs, and replaces the profile only after the exact target and its
+components are detected. A necessary in-place update of a shared component
+is blocked for explicit handling rather than risking the old package.
+
 ## Validation
 
 - Check `cargo test --locked -p yog-installer-core` and strict Clippy/fmt.

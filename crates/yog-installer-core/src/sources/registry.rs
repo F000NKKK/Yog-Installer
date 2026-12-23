@@ -210,6 +210,16 @@ impl Registry {
                     entry.repo
                 ));
             }
+            for product in &fragment.products {
+                if !product.historical_requirements.is_empty()
+                    && !matches!(&product.source, Source::Github { repo, .. } | Source::Git { repo } if repo == &entry.repo)
+                {
+                    return Err(format!(
+                        "catalog: {} can declare historical requirements only for its own releases",
+                        entry.repo
+                    ));
+                }
+            }
             result.groups.extend(fragment.groups);
             result.products.extend(fragment.products);
             result.workloads.extend(fragment.workloads);
@@ -363,6 +373,236 @@ source = { kind = "crate", name = "other" }
             serde_json::to_value(actual).unwrap(),
             serde_json::to_value(expected).unwrap()
         );
+    }
+
+    #[test]
+    #[ignore = "requires actual owner catalog fragments and release descriptors generated at tags"]
+    fn owner_release_transition_resolves_old_and_new_cli_in_separate_profiles() {
+        use crate::machine::detect::Found;
+        use crate::plans::compat::{RELEASE_MANIFEST, ReleaseManifest};
+        use crate::plans::ownership::Ownership;
+        use crate::plans::selection::Selection;
+        use crate::plans::versioned::Planning;
+        use crate::sources::releases::Release;
+        let directory =
+            std::path::PathBuf::from(std::env::var("YOG_CATALOG_TEST_FRAGMENT_DIR").unwrap());
+        let registry = Registry::built_in();
+        let catalog = registry
+            .assemble(|entry| {
+                let name = format!("{}.toml", entry.repo.replace('/', "_"));
+                std::fs::read_to_string(directory.join(name)).map_err(|e| e.to_string())
+            })
+            .unwrap();
+        let release = |version: &str| {
+            let mut r = Release::bare(version);
+            r.assets.push(Asset {
+                name: RELEASE_MANIFEST.into(), url: format!("https://github.com/F000NKKK/Yog-IDLE/releases/download/{version}/yog-release.json"),
+                size: 1, sha256: Some("a".repeat(64)),
+            });
+            r
+        };
+        let latest = [
+            ("yog.idle".to_owned(), release("2.9.1")),
+            (
+                "yog.idle.nightly".to_owned(),
+                release("nightly-20261223-125212"),
+            ),
+            ("yog.cli".to_owned(), Release::bare("0.61.0")),
+            ("yog.script.analyzer".to_owned(), Release::bare("0.1.0")),
+            ("rust.toolchain".to_owned(), Release::bare("1.100.0")),
+        ]
+        .into();
+        let available = [
+            ("yog.idle".to_owned(), vec![release("2.9.0")]),
+            (
+                "yog.cli".to_owned(),
+                vec![Release::bare("0.61.0"), Release::bare("0.60.0")],
+            ),
+            (
+                "yog.script.analyzer".to_owned(),
+                vec![Release::bare("0.1.0")],
+            ),
+            ("rust.toolchain".to_owned(), vec![Release::bare("1.100.0")]),
+        ]
+        .into();
+        let read = |_: &str, asset: &Asset| -> Result<ReleaseManifest, String> {
+            let tag = asset.url.split('/').nth_back(1).unwrap();
+            let text = std::fs::read_to_string(directory.join(format!("{tag}.json")))
+                .map_err(|e| e.to_string())?;
+            serde_json::from_str(&text).map_err(|e| e.to_string())
+        };
+        let found = |id: &str, version: &str, managed| Found {
+            id: id.into(),
+            version: version.into(),
+            managed,
+            path: None,
+        };
+        let installed = [
+            found("yog.idle", "2.9.0", false),
+            found("yog.cli", "0.60.0", true),
+            found("yog.cli", "0.61.0", true),
+            found("rust.toolchain", "1.100.0", false),
+        ];
+        let ownership = Ownership::default();
+        for product in ["yog.idle", "yog.idle.nightly"] {
+            let planning = Planning {
+                catalog: &catalog,
+                installed: &installed,
+                newest: &latest,
+                parallel: &available,
+                ownership: &ownership,
+            };
+            let needs = planning.release_needs(product, read).unwrap();
+            let plan = planning
+                .build_with_needs(product, &Selection::default(), &needs)
+                .unwrap()
+                .0;
+            assert_eq!(plan.profile_versions.as_ref().unwrap()["yog.cli"], "0.60.0");
+            assert!(
+                !plan
+                    .profile_versions
+                    .as_ref()
+                    .unwrap()
+                    .contains_key("yog.script.analyzer")
+            );
+            assert!(
+                crate::plans::overview::conflicts_with(&catalog, &plan, &installed, read)
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        let mut previous_nightly = latest.clone();
+        previous_nightly.insert(
+            "yog.idle.nightly".into(),
+            release("nightly-20261223-092102"),
+        );
+        let planning = Planning {
+            catalog: &catalog,
+            installed: &installed,
+            newest: &previous_nightly,
+            parallel: &available,
+            ownership: &ownership,
+        };
+        let needs = planning.release_needs("yog.idle.nightly", read).unwrap();
+        let plan = planning
+            .build_with_needs("yog.idle.nightly", &Selection::default(), &needs)
+            .unwrap()
+            .0;
+        assert_eq!(plan.profile_versions.as_ref().unwrap()["yog.cli"], "0.60.0");
+        assert!(
+            !plan
+                .profile_versions
+                .as_ref()
+                .unwrap()
+                .contains_key("yog.script.analyzer")
+        );
+        assert!(
+            crate::plans::overview::conflicts_with(&catalog, &plan, &installed, read)
+                .unwrap()
+                .is_empty()
+        );
+        let installed = [
+            found("yog.cli", "0.60.0", true),
+            found("rust.toolchain", "1.100.0", false),
+        ];
+        let planning = Planning {
+            catalog: &catalog,
+            installed: &installed,
+            newest: &latest,
+            parallel: &available,
+            ownership: &ownership,
+        };
+        let needs = planning.release_needs("yog.idle", read).unwrap();
+        let plan = planning
+            .build_with_needs("yog.idle", &Selection::default(), &needs)
+            .unwrap()
+            .0;
+        assert_eq!(plan.profile_versions.as_ref().unwrap()["yog.cli"], "0.61.0");
+        assert_eq!(
+            plan.profile_versions.as_ref().unwrap()["yog.script.analyzer"],
+            "0.1.0"
+        );
+        assert!(
+            crate::plans::overview::conflicts_with(&catalog, &plan, &installed, read)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !plan
+                .changes
+                .iter()
+                .any(|change| matches!(change, crate::plans::selection::Change::Remove { .. }))
+        );
+        // A real owner target APT transition with only the old CLI physically
+        // installed must stage both new tools while keeping the old profile.
+        let mut installed = installed.to_vec();
+        installed.push(found("yog.idle", "2.9.0", false));
+        let temp = tempfile::tempdir().unwrap();
+        let home = yog_home::Home::at(temp.path().join("home"));
+        Ownership::commit(
+            &home,
+            &crate::plans::ownership::OwnershipChange {
+                product: "yog.idle".into(),
+                selection: Some(Selection {
+                    checked: ["yog.cli".into(), "rust.toolchain".into()].into(),
+                    versions: [
+                        ("yog.cli".into(), ["0.60.0".into()].into()),
+                        ("rust.toolchain".into(), ["1.100.0".into()].into()),
+                    ]
+                    .into(),
+                    ..Default::default()
+                }),
+                external: Vec::new(),
+            },
+        )
+        .unwrap();
+        let old_owner = Ownership::read(&home).unwrap();
+        let planning = Planning {
+            catalog: &catalog,
+            installed: &installed,
+            newest: &latest,
+            parallel: &available,
+            ownership: &old_owner,
+        };
+        let transition = planning
+            .stage_apt_upgrade_with("yog.idle", "2.9.0", "2.9.1", read)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            transition
+                .stage
+                .changes
+                .iter()
+                .map(crate::plans::selection::Change::id)
+                .collect::<Vec<_>>(),
+            ["yog.cli", "yog.script.analyzer"]
+        );
+        assert!(transition.stage.ownership.is_none());
+        installed.push(found("yog.cli", "0.61.0", true));
+        installed.push(found("yog.script.analyzer", "0.1.0", true));
+        assert!(transition.verify(&installed, &old_owner, false).is_ok());
+        // Simulate cancellation/failure of the privileged package manager.
+        assert!(transition.finish(&installed, &old_owner).is_err());
+        assert_eq!(Ownership::read(&home).unwrap(), old_owner);
+        // Simulate actual APT success, then commit exactly the verified profile.
+        installed
+            .iter_mut()
+            .find(|f| f.id == "yog.idle")
+            .unwrap()
+            .version = "2.9.1".into();
+        let change = transition.finish(&installed, &old_owner).unwrap();
+        Ownership::commit(&home, &change).unwrap();
+        let updated = Ownership::read(&home).unwrap();
+        assert_eq!(
+            updated.selection(&catalog, "yog.idle", &installed).versions["yog.cli"],
+            ["0.61.0".into()].into()
+        );
+        assert!(
+            installed
+                .iter()
+                .any(|f| f.id == "yog.cli" && f.version == "0.60.0")
+        );
+        assert!(transition.finish(&installed, &updated).is_err()); // receipt changed
     }
 
     #[test]

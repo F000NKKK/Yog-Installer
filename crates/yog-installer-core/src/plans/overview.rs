@@ -4,7 +4,7 @@
 use crate::install;
 use crate::machine::apt;
 use crate::machine::detect::{Found, System};
-use crate::plans::compat::{Conflict, RELEASE_MANIFEST, ReleaseManifest};
+use crate::plans::compat::{Conflict, Needs, RELEASE_MANIFEST, ReleaseManifest};
 use crate::plans::selection::Change;
 use crate::sources::catalog::{Catalog, LocalizedTexts};
 use crate::sources::releases::Release;
@@ -202,15 +202,20 @@ pub fn conflicts(
     plan: &crate::plans::engine::Plan,
     installed: &[Found],
 ) -> Result<Vec<Conflict>, String> {
-    conflicts_with(catalog, plan, installed, |repo, asset| {
-        let text = crate::sources::registry::verified_asset(repo, asset)
-            .map_err(|e| format!("Could not read release compatibility metadata: {e}"))?;
-        serde_json::from_str(&text)
-            .map_err(|e| format!("Could not read release compatibility metadata: {e}"))
-    })
+    conflicts_with(catalog, plan, installed, read_release_manifest)
 }
 
-fn conflicts_with(
+pub(crate) fn read_release_manifest(
+    repo: &str,
+    asset: &crate::sources::releases::Asset,
+) -> Result<ReleaseManifest, String> {
+    let text = crate::sources::registry::verified_asset(repo, asset)
+        .map_err(|e| format!("Could not read release compatibility metadata: {e}"))?;
+    serde_json::from_str(&text)
+        .map_err(|e| format!("Could not read release compatibility metadata: {e}"))
+}
+
+pub(crate) fn conflicts_with(
     catalog: &Catalog,
     plan: &crate::plans::engine::Plan,
     installed: &[Found],
@@ -223,7 +228,17 @@ fn conflicts_with(
         legacy = effective_versions(installed, &plan.changes);
         (&legacy, &plan.releases)
     };
-    let mut chosen = Vec::new();
+    let mut chosen: BTreeMap<(String, String), Needs> = BTreeMap::new();
+    // Historical owner constraints still apply if a retained release predates
+    // manifests or its metadata is no longer listed by the provider.
+    for (id, version) in versions {
+        if let Some(needs) = catalog
+            .product(id)
+            .and_then(|p| p.historical_requirements.get(version))
+        {
+            chosen.insert((id.clone(), version.clone()), needs.clone());
+        }
+    }
     for ((id, _), release) in releases {
         let Some(item) = crate::plans::engine::item(catalog, id) else {
             continue;
@@ -237,14 +252,17 @@ fn conflicts_with(
             else {
                 return Err("Release compatibility metadata has no repository origin.".into());
             };
-            chosen.push((
-                id.clone(),
-                release.version.clone(),
-                read(repo, manifest)?.needs(id),
-            ));
+            chosen
+                .entry((id.clone(), release.version.clone()))
+                .or_default()
+                .refine(&read(repo, manifest)?.needs(id));
         }
     }
     let mut conflicts = plan.compiler_conflicts.clone();
+    let chosen: Vec<_> = chosen
+        .into_iter()
+        .map(|((id, version), needs)| (id, version, needs))
+        .collect();
     conflicts.extend(crate::plans::compat::check(&chosen, versions));
     Ok(conflicts)
 }

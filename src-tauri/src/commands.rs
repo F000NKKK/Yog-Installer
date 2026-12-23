@@ -66,6 +66,7 @@ pub struct PlanView {
     selection_changed: bool,
     /// Each component the selection makes, and why.
     reasons: BTreeMap<String, Why>,
+    resolved_versions: BTreeMap<String, String>,
     download_bytes: u64,
     conflicts: Vec<Conflict>,
     compatibility_error: Option<String>,
@@ -161,6 +162,7 @@ pub async fn selection_of(state: Shared<'_>, product: String) -> Result<Selectio
 struct PreparedPlan {
     channel: Arc<ChannelSnapshot>,
     plan: Plan,
+    reasons: BTreeMap<String, Why>,
 }
 
 /// What installing `selection` for `product` takes.
@@ -177,9 +179,16 @@ fn plan_of(
         parallel: &channel.latest.parallel,
         ownership: &Ownership::read(state.home()?)?,
     };
-    let plan = planning.build(product, selection)?;
+    let (plan, reasons) = planning.build_for_release(product, selection)?;
     let token = fingerprint::of(&planning, product, selection, &plan)?;
-    Ok((PreparedPlan { channel, plan }, token))
+    Ok((
+        PreparedPlan {
+            channel,
+            plan,
+            reasons,
+        },
+        token,
+    ))
 }
 
 #[tauri::command]
@@ -190,7 +199,14 @@ pub async fn plan(
 ) -> Result<PlanView, String> {
     let state = Arc::clone(&state);
     blocking(move || {
-        let (PreparedPlan { channel, plan }, fingerprint) = plan_of(&state, &product, &selection)?;
+        let (
+            PreparedPlan {
+                channel,
+                plan,
+                reasons,
+            },
+            fingerprint,
+        ) = plan_of(&state, &product, &selection)?;
         let catalog = &channel.catalog;
         let (conflicts, compatibility_error) = match overview::conflicts(catalog, &plan, &[]) {
             Ok(conflicts) => (conflicts, None),
@@ -199,7 +215,8 @@ pub async fn plan(
         Ok(PlanView {
             fingerprint,
             selection_changed: plan.ownership.is_some(),
-            reasons: selection.reasons(catalog),
+            reasons,
+            resolved_versions: plan.profile_versions.clone().unwrap_or_default(),
             download_bytes: plan.download_size(catalog),
             conflicts,
             compatibility_error,
@@ -231,7 +248,7 @@ fn run(
         keep_downloads,
         journal,
     } = request;
-    let PreparedPlan { channel, plan } = prepared;
+    let PreparedPlan { channel, plan, .. } = prepared;
     let home = state.home()?.clone();
     engine::validate_plan(&channel.catalog, &plan, &home)?;
     operation.cancel().check()?;
@@ -397,7 +414,11 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
             operation,
             RunRequest {
                 product,
-                prepared: PreparedPlan { channel, plan },
+                prepared: PreparedPlan {
+                    channel,
+                    plan,
+                    reasons: BTreeMap::new(),
+                },
                 mode: Mode::default(),
                 keep_downloads: false,
                 journal: None,
@@ -435,6 +456,7 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
             RunRequest {
                 product,
                 prepared: PreparedPlan {
+                    reasons: BTreeMap::new(),
                     channel,
                     plan: Plan {
                         changes,
@@ -504,16 +526,36 @@ fn upgrade_apt(
     }
     let installed = state.installed(catalog)?;
     let home = state.home()?;
-    let plan = Planning {
+    let ownership = Ownership::read(home)?;
+    let planning = Planning {
         catalog,
         installed: &installed,
         newest: &newest,
         parallel: &channel.latest.parallel,
-        ownership: &Ownership::read(home)?,
-    }
-    .apt_upgrade(product_id, &package.version, expected.version());
-    engine::validate_plan(catalog, &plan, home)?;
-    apt::upgrade(product, release, expected, &package.version, cancel)
+        ownership: &ownership,
+    };
+    let Some(transition) =
+        planning.stage_apt_upgrade(product_id, &package.version, expected.version())?
+    else {
+        let plan = planning.apt_upgrade(product_id, &package.version, expected.version());
+        engine::validate_plan(catalog, &plan, home)?;
+        return apt::upgrade(product, release, expected, &package.version, cancel);
+    };
+    let sink = |_: Event| {};
+    let context = Context {
+        home,
+        cancel,
+        sink: &sink,
+        cargo_bin: cargo_bin(&RealSystem),
+    };
+    // Run the target dependency plan without its ownership change. Any
+    // failure or cancellation leaves the old package and its pins in place.
+    engine::apply(catalog, &transition.stage, Mode::default(), false, &context)?;
+    transition.verify(&state.installed(catalog)?, &Ownership::read(home)?, false)?;
+    cancel.check()?;
+    apt::upgrade(product, release, expected, &package.version, cancel)?;
+    let changed = transition.finish(&state.installed(catalog)?, &Ownership::read(home)?)?;
+    Ownership::commit(home, &changed)
 }
 
 #[tauri::command]

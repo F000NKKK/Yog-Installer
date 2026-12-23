@@ -39,24 +39,29 @@ export function DetailsPanel({ workloads, components, reasons, versions, onSet }
   return (
     <aside className="yi-details">
       <h3>{t("Installation details")}</h3>
-      {workloads.map((w) => (
-        <details key={w.id} open className="yi-detail">
-          <summary>
-            <Icon name="chevronRight" size={11} className="yi-detail-chevron" /> {text(w, "name")}
-          </summary>
-          <div className="yi-detail-heading">{t("Included")}</div>
-          {w.required.map((id) => (
-            <div key={id} className="yi-detail-row yi-detail-row--included">
-              <span className="yi-detail-mark">
-                <Icon name="check" size={12} />
-              </span>
-              {componentLabel(id)}
-            </div>
-          ))}
-          {w.recommended.length + w.optional.length > 0 && <div className="yi-detail-heading">{t("Optional")}</div>}
-          {[...w.recommended, ...w.optional].map(row)}
-        </details>
-      ))}
+      {workloads.map((w) => {
+        const optional = [...w.recommended, ...w.optional];
+        const required = [...w.required, ...optional.filter((id) => !clearable(reasons[id]))];
+        const selectable = optional.filter((id) => clearable(reasons[id]));
+        return (
+          <details key={w.id} open className="yi-detail">
+            <summary>
+              <Icon name="chevronRight" size={11} className="yi-detail-chevron" /> {text(w, "name")}
+            </summary>
+            <div className="yi-detail-heading">{t("Included")}</div>
+            {required.map((id) => (
+              <div key={id} className="yi-detail-row yi-detail-row--included">
+                <span className="yi-detail-mark">
+                  <Icon name="check" size={12} />
+                </span>
+                {componentLabel(id)}
+              </div>
+            ))}
+            {selectable.length > 0 && <div className="yi-detail-heading">{t("Optional")}</div>}
+            {selectable.map(row)}
+          </details>
+        );
+      })}
       {individual.length > 0 && (
         <details open className="yi-detail">
           <summary>

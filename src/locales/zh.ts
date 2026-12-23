@@ -107,6 +107,8 @@ export const zh = {
   "Could not refresh the installer catalog: {details}": "无法刷新安装程序目录：{details}",
   "Could not install Yog Installer itself: {details}": "Yog 安装程序无法完成自安装：{details}",
   "Version {version} is no longer published.": "版本 {version} 已不再提供。",
+  "A required component changed during the system-managed upgrade. Review the installed components and try again.": "系统托管更新期间所需组件发生更改。请检查已安装组件后重试。",
+  "The system-managed upgrade requires replacing a shared component. Update it explicitly before upgrading the product.": "系统托管更新需要替换共享组件。请先单独更新该组件，再更新产品。",
   "The installation plan changed. Review it and try again.": "安装计划已更改。请检查后重试。",
   "Another operation is running.": "另一项操作正在进行。",
   "Product is not in the catalog.": "目录中没有此产品。",

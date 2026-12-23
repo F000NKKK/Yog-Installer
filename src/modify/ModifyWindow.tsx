@@ -41,6 +41,10 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
   };
   const [page, setPage] = useState<Page>("workloads");
   const { selection, plan, reasons, error, toggleWorkload, setComponent, setVersion, replan } = useModify(product.id);
+  const resolvedVersions = Object.fromEntries(
+    Object.entries(plan?.resolvedVersions ?? {}).map(([id, version]) => [id, [version]]),
+  );
+  const displayedVersions = { ...resolvedVersions, ...(selection?.versions ?? {}) };
   const installing = product.installed === null;
   const ids = snapshot.productWorkloads.find(([id]) => id === product.id)?.[1] ?? [];
   const workloads = snapshot.workloads.filter((w) => ids.includes(w.id));
@@ -101,13 +105,13 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
           {error != null && <p className="yi-op-error">{installerError(error)}</p>}
           {plan?.compatibilityError && <p className="yi-op-error">{installerError(plan.compatibilityError)}</p>}
           {selection && page === "workloads" && <WorkloadsTab workloads={workloads} chosen={selection.workloads} onToggle={toggleWorkload} />}
-          {selection && page === "components" && <ComponentsTab components={snapshot.components} groups={snapshot.groups} reasons={reasons} onSet={setComponent} versions={selection.versions ?? {}} onSetVersion={setVersion} />}
+          {selection && page === "components" && <ComponentsTab components={snapshot.components} groups={snapshot.groups} reasons={reasons} onSet={setComponent} versions={displayedVersions} onSetVersion={setVersion} />}
           {page === "languages" && <LanguagePacksTab />}
           {page === "locations" && (
             <LocationsTab home={snapshot.home} cache={snapshot.cache} keepDownloads={settings.keepDownloads} onKeepDownloads={(keepDownloads) => onSettings({ ...settings, keepDownloads })} />
           )}
         </main>
-        <DetailsPanel workloads={chosen} components={snapshot.components} reasons={reasons} versions={selection?.versions ?? {}} onSet={setComponent} />
+        <DetailsPanel workloads={chosen} components={snapshot.components} reasons={reasons} versions={displayedVersions} onSet={setComponent} />
       </div>
       {plan && plan.conflicts.length > 0 && (
         <div className="yi-conflicts">
