@@ -98,6 +98,20 @@ jobs:
         working-directory: yog/Yog-Installer
         run: node .github/scripts/check-tauri-versions.mjs
 
+      # Verification used Linux-hosted cross builds; a real Windows/macOS
+      # runner must pass its native tests before its release bundle is made.
+      - name: Native platform tests and lint before packaging
+        if: runner.os != 'Linux'
+        working-directory: yog/Yog-Installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test .github/scripts/check-tauri-versions.node.mjs
+          npm test
+          npm run build
+          cargo test --locked -p yog-installer-core
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
