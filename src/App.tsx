@@ -66,6 +66,7 @@ export default function App() {
 
   async function update(p: Product) {
     if (p.aptManaged) {
+      if (!p.latest) return;
       const approved = p.aptFromGithub ? p.latest : null;
       if (p.aptFromGithub) {
         if (!approved || !await confirmDialog({
@@ -76,7 +77,7 @@ export default function App() {
       }
       setUpdatingApt(true);
       try {
-        await guard(api.updateApt(p.id, approved));
+        await guard(api.updateApt(p.id, p.latest, approved));
         load(false);
       } finally {
         setUpdatingApt(false);

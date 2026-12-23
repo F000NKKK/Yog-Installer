@@ -115,12 +115,29 @@ pub fn newest_release(product: &Product, releases: &[Release]) -> Option<Release
 }
 
 /// The source and exact version that the product card can offer.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Upgrade {
     /// An update from the configured APT sources.
     Apt(String),
     /// An official Debian asset from GitHub Releases.
     Github(String),
+}
+
+impl Upgrade {
+    pub fn version(&self) -> &str {
+        match self {
+            Self::Apt(version) | Self::Github(version) => version,
+        }
+    }
+
+    /// Reject a changed source or candidate instead of silently upgrading it.
+    pub fn verify(&self, available: Option<Self>) -> Result<(), String> {
+        match available {
+            Some(candidate) if candidate == *self => Ok(()),
+            Some(_) => Err("The update source or version changed. Refresh and try again.".into()),
+            None => Err("No product update is available.".into()),
+        }
+    }
 }
 
 /// Prefer APT; use a verified GitHub release only as its fallback.
@@ -147,7 +164,8 @@ pub fn available(
 pub fn upgrade(
     product: &Product,
     release: Option<&Release>,
-    approved_release: Option<&str>,
+    expected: &Upgrade,
+    installed_version: &str,
     cancel: &Cancel,
 ) -> Result<(), String> {
     cancel.check()?;
@@ -155,20 +173,18 @@ pub fn upgrade(
         installed(product, &RealSystem).ok_or("The product is not installed through APT.")?;
     let (_, _, debian) =
         descriptor(product).ok_or("No Debian package is declared for this product.")?;
-    match available(product, &package.version, release, &RealSystem) {
-        Some(Upgrade::Apt(version)) if approved_release.is_none() => {
-            install(Path::new(&format!("{}={version}", debian.package)))
-        }
-        Some(Upgrade::Github(version)) if approved_release == Some(version.as_str()) => {
-            apt_release::install(
-                product,
-                release.ok_or("The selected release is no longer available.")?,
-                &package.version,
-                cancel,
-            )
-        }
-        Some(_) => Err("The update source or version changed. Refresh and try again.".into()),
-        None => Err("No product update is available.".into()),
+    if package.version != installed_version {
+        return Err("The update source or version changed. Refresh and try again.".into());
+    }
+    expected.verify(available(product, &package.version, release, &RealSystem))?;
+    match expected {
+        Upgrade::Apt(version) => install(Path::new(&format!("{}={version}", debian.package))),
+        Upgrade::Github(_) => apt_release::install(
+            product,
+            release.ok_or("The selected release is no longer available.")?,
+            &package.version,
+            cancel,
+        ),
     }
 }
 

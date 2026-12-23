@@ -101,6 +101,12 @@ pub(super) fn install(
     if current.version != installed {
         return Err("The installed version changed. Refresh and try again.".into());
     }
+    apt::Upgrade::Github(release.version.clone()).verify(apt::available(
+        product,
+        &current.version,
+        Some(release),
+        &RealSystem,
+    ))?;
     cancel.check()?;
     apt::install(&package)
 }

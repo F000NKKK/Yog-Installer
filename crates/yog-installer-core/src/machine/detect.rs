@@ -1110,5 +1110,34 @@ mod tests {
         assert!(
             matches!(available(product, "2.5.0", Some(&release), &sys), Some(Upgrade::Apt(v)) if v == "2.5.1-1")
         );
+        let expected = Upgrade::Apt("2.5.1-1".into());
+        assert!(
+            expected
+                .verify(available(product, "2.5.0", Some(&release), &sys))
+                .is_ok()
+        );
+        assert!(
+            Upgrade::Github("2.6.1".into())
+                .verify(available(product, "2.5.0", Some(&release), &sys))
+                .is_err()
+        );
+        sys.runs.insert(
+            "apt-cache --no-all-versions show yog-idle".into(),
+            "Version: 2.5.2-1\n".into(),
+        );
+        sys.runs.insert(
+            "dpkg --compare-versions 2.5.2-1 gt 2.5.0".into(),
+            String::new(),
+        );
+        assert!(
+            expected
+                .verify(available(product, "2.5.0", Some(&release), &sys))
+                .is_err()
+        );
+        assert!(
+            Upgrade::Github("2.5.2-1".into())
+                .verify(available(product, "2.5.0", Some(&release), &sys))
+                .is_err()
+        );
     }
 }

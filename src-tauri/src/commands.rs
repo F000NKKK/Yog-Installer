@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use substrate_lock::Locked;
 use tauri::{AppHandle, Emitter, State};
+use yog_installer_core::apt::{self, Upgrade};
 use yog_installer_core::catalog::{Group, Workload};
 use yog_installer_core::compat::Conflict;
 use yog_installer_core::detect::{RealSystem, cargo_bin};
@@ -385,26 +386,67 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
 pub async fn update_apt(
     state: Shared<'_>,
     product_id: String,
+    expected_version: String,
     approved_release: Option<String>,
 ) -> Result<(), String> {
     let state = Arc::clone(&state);
     blocking(move || {
-        let catalog = state.catalog();
-        let product = catalog
-            .product(&product_id)
-            .ok_or("Product is not in the catalog.")?;
-        let release = state.apt_releases.locked().get(&product_id).cloned();
+        let expected = match approved_release {
+            Some(version) if version == expected_version => Upgrade::Github(version),
+            Some(_) => {
+                return Err("The update source or version changed. Refresh and try again.".into());
+            }
+            None => Upgrade::Apt(expected_version),
+        };
         let cancel = state.start()?;
-        let result = yog_installer_core::apt::upgrade(
-            product,
-            release.as_ref(),
-            approved_release.as_deref(),
-            &cancel,
-        );
+        let result = upgrade_apt(&state, &product_id, &expected, &cancel);
         state.finish();
         result
     })
     .await
+}
+
+fn upgrade_apt(
+    state: &AppState,
+    product_id: &str,
+    expected: &Upgrade,
+    cancel: &yog_installer_core::progress::Cancel,
+) -> Result<(), String> {
+    let catalog = state.catalog();
+    let product = catalog
+        .product(product_id)
+        .ok_or("Product is not in the catalog.")?;
+    let package =
+        apt::installed(product, &RealSystem).ok_or("The product is not installed through APT.")?;
+    let release = state.apt_releases.locked().get(product_id).cloned();
+    expected.verify(apt::available(
+        product,
+        &package.version,
+        release.as_ref(),
+        &RealSystem,
+    ))?;
+    let mut newest = state.latest();
+    if let Some(release) = release.as_ref().filter(|r| r.version == expected.version()) {
+        newest.insert(product_id.into(), release.clone());
+    }
+    let installed = state.installed()?;
+    let home = state.home()?;
+    let plan = Planning {
+        catalog: &catalog,
+        installed: &installed,
+        newest: &newest,
+        parallel: &state.parallel.locked(),
+        ownership: &Ownership::read(home)?,
+    }
+    .apt_upgrade(product_id, &package.version, expected.version());
+    engine::validate_plan(&catalog, &plan, home)?;
+    apt::upgrade(
+        product,
+        release.as_ref(),
+        expected,
+        &package.version,
+        cancel,
+    )
 }
 
 #[tauri::command]

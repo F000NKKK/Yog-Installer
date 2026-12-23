@@ -108,6 +108,38 @@ impl Planning<'_> {
         Ok(plan)
     }
 
+    /// Compatibility preflight for an exact system-managed update. Never
+    /// installs components or substitutes a newer release for this candidate.
+    pub fn apt_upgrade(&self, product: &str, from: &str, to: &str) -> Plan {
+        let changes = vec![Change::Update {
+            id: product.into(),
+            from: from.into(),
+            to: to.into(),
+        }];
+        let selection = self
+            .ownership
+            .selection(self.catalog, product, self.installed);
+        let mut versions = crate::plans::overview::scope_versions(
+            self.catalog,
+            product,
+            &selection,
+            self.installed,
+            &changes,
+        );
+        versions.insert(product.into(), to.into());
+        let mut plan = Plan {
+            changes,
+            releases: BTreeMap::new(),
+            rust_toolchains: BTreeMap::new(),
+            compiler_conflicts: Vec::new(),
+            profile_versions: None,
+            compatibility_releases: BTreeMap::new(),
+            ownership: None,
+        };
+        crate::plans::overview::bind_profile(&mut plan, versions, self.newest, self.parallel);
+        plan
+    }
+
     /// The chosen compiler is never borrowed from another product's profile.
     /// Check the published MSRV of each release that Cargo must build.
     fn select_build_compilers(&self, selection: &Selection, plan: &mut Plan) -> Result<(), String> {

@@ -521,6 +521,83 @@ mod tests {
     }
 
     #[test]
+    fn apt_update_checks_exact_candidate_with_own_profile() {
+        use crate::plans::ownership::{Ownership, OwnershipChange};
+        use crate::plans::selection::Selection;
+        use crate::plans::versioned::Planning;
+        use crate::sources::releases::Asset;
+        let catalog = Catalog::test_catalog();
+        let found = |id: &str, version: &str| Found {
+            id: id.into(),
+            version: version.into(),
+            path: None,
+            managed: false,
+        };
+        let installed = [
+            found("yog.idle", "2.8.0"),
+            found("yog.sdk.loader", "0.7.0"),
+            found("yog.sdk.loader", "0.8.0"),
+        ];
+        let mut candidate = Release::bare("2.9.0");
+        candidate.assets.push(Asset {
+            name: RELEASE_MANIFEST.into(),
+            url: "offline://manifest".into(),
+            size: 0,
+            sha256: None,
+        });
+        let newest = [("yog.idle".into(), Release::bare("3.0.0"))].into();
+        let parallel = [("yog.idle".into(), vec![candidate])].into();
+        let temp = tempfile::tempdir().unwrap();
+        let home = yog_home::Home::at(temp.path().join("home"));
+        Ownership::commit(
+            &home,
+            &OwnershipChange {
+                product: "yog.idle".into(),
+                selection: Some(Selection {
+                    checked: ["yog.sdk.loader".into()].into(),
+                    versions: [("yog.sdk.loader".into(), ["0.7.0".into()].into())].into(),
+                    ..Default::default()
+                }),
+                external: Vec::new(),
+            },
+        )
+        .unwrap();
+        let ownership = Ownership::read(&home).unwrap();
+        let planning = Planning {
+            catalog: &catalog,
+            installed: &installed,
+            newest: &newest,
+            parallel: &parallel,
+            ownership: &ownership,
+        };
+        let plan = planning.apt_upgrade("yog.idle", "2.8.0", "2.9.0");
+        assert_eq!(plan.profile_versions.as_ref().unwrap()["yog.idle"], "2.9.0");
+        assert_eq!(
+            plan.profile_versions.as_ref().unwrap()["yog.sdk.loader"],
+            "0.7.0"
+        );
+        assert!(plan.ownership.is_none());
+        let needs = ReleaseManifest {
+            requires: [("yog.sdk.loader".into(), ">=0.8.0".into())].into(),
+            ..Default::default()
+        };
+        let conflicts =
+            conflicts_with(&catalog, &plan, &installed, |_, _| Ok(needs.clone())).unwrap();
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0].found.as_deref(), Some("0.7.0"));
+        // External Debian revisions are not a GitHub version.
+        let external = planning.apt_upgrade("yog.idle", "2.8.0", "2.9.0-1");
+        assert!(external.compatibility_releases.is_empty());
+        assert!(
+            conflicts_with(&catalog, &external, &installed, |_, _| panic!(
+                "unrelated metadata"
+            ))
+            .unwrap()
+            .is_empty()
+        );
+    }
+
+    #[test]
     fn the_editor_channels_have_independent_installation_state() {
         let catalog = Catalog::test_catalog();
         let normal = catalog.product("yog.idle").unwrap();
