@@ -38,7 +38,7 @@ jobs:
       - name: Check paired Tauri release lines
         working-directory: yog/Yog-Installer
         run: |
-          node --test .github/scripts/check-tauri-versions.test.mjs
+          node --test .github/scripts/check-tauri-versions.node.mjs
           node .github/scripts/check-tauri-versions.mjs
       - name: Linux Tauri dependencies
         if: runner.os == 'Linux'
@@ -60,6 +60,10 @@ jobs:
           cargo fmt --all --check
           cargo test --locked -p yog-installer-core
           cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Debian package install and removal regression
+        if: runner.os == 'Linux'
+        working-directory: yog/Yog-Installer
+        run: bash .github/scripts/test-native-packages.sh
       - name: Resolve live repository catalog manifests
         if: runner.os == 'Linux'
         working-directory: yog/Yog-Installer

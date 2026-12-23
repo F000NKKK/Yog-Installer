@@ -670,3 +670,166 @@ checked = ["some.sdk"]
         );
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod native_package_tests {
+    use super::*;
+    use crate::plans::progress::Cancel;
+    use crate::sources::releases::Asset;
+    use sha2::{Digest, Sha256};
+    use std::{fs, path::Path, process::Command};
+
+    fn package_release(ctx: &Context, id: &str, version: &str, package: &Path) -> Release {
+        let bytes = fs::read(package).unwrap();
+        let asset = Asset {
+            name: "editor.deb".into(),
+            url: "offline://no-network".into(),
+            size: bytes.len() as u64,
+            sha256: Some(crate::sources::http::hex(&Sha256::digest(&bytes))),
+        };
+        let mut release = Release::bare(version);
+        let dest = cache_path(ctx, id, &release, &asset.name);
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fs::write(dest, bytes).unwrap();
+        release.assets.push(asset);
+        release
+    }
+
+    fn plan(changes: Vec<Change>, releases: BTreeMap<(String, String), Release>) -> Plan {
+        Plan {
+            changes,
+            releases,
+            rust_toolchains: BTreeMap::new(),
+            compiler_conflicts: Vec::new(),
+            profile_versions: Some(BTreeMap::new()),
+            compatibility_releases: BTreeMap::new(),
+            ownership: None,
+        }
+    }
+
+    fn reference_program(package: &Path, product: &str, program: &str, root: &Path) -> Vec<u8> {
+        let metadata = Command::new("dpkg-deb")
+            .args(["-f"])
+            .arg(package)
+            .arg("Package")
+            .output()
+            .unwrap();
+        assert!(metadata.status.success());
+        assert_eq!(String::from_utf8_lossy(&metadata.stdout).trim(), program);
+        let directory = root.join(product);
+        let output = Command::new("dpkg-deb")
+            .arg("-x")
+            .arg(package)
+            .arg(&directory)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        fs::read(directory.join("usr/bin").join(program)).unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires Stable/Nightly packages and an isolated XDG_DATA_HOME"]
+    fn native_editor_packages_install_and_remove_independently() {
+        let packages = PathBuf::from(std::env::var_os("YOG_NATIVE_PACKAGE_DIR").unwrap());
+        // Never install launchers into the developer's desktop. The caller must
+        // supply a new, empty temporary data directory for this specific test.
+        let data = PathBuf::from(std::env::var_os("XDG_DATA_HOME").unwrap());
+        assert!(data.starts_with(std::env::temp_dir()));
+        assert!(data.is_dir() && fs::read_dir(&data).unwrap().next().is_none());
+
+        let temp = tempfile::tempdir().unwrap();
+        let home = yog_home::Home::at(temp.path().join("home"));
+        let cancel = Cancel::default();
+        let sink = |_: Event| {};
+        let ctx = Context {
+            home: &home,
+            cancel: &cancel,
+            sink: &sink,
+            cargo_bin: temp.path().join("bin"),
+        };
+        let mut catalog = Catalog::parse(include_str!(
+            "../../../../catalog/test-current-fixture.toml"
+        ))
+        .unwrap();
+        let deliveries = [
+            ("yog.idle", "2.8.0", "yog-idle", "stable.deb"),
+            (
+                "yog.idle.nightly",
+                "nightly-20261223-000001",
+                "yog-idle-nightly",
+                "nightly.deb",
+            ),
+        ];
+        let mut releases = BTreeMap::new();
+        let mut changes = Vec::new();
+        let mut expected = Vec::new();
+        for (id, version, program, name) in deliveries {
+            let product = catalog.products.iter_mut().find(|p| p.id == id).unwrap();
+            assert_eq!(product.program, program);
+            // Exercise the real deb extraction backend even on a headless test
+            // host that has no system WebKitGTK. No online icon fetch in a test.
+            product.icon = None;
+            let Source::Github { assets, system, .. } = &mut product.source else {
+                panic!("expected GitHub delivery");
+            };
+            *system = None;
+            assets.insert(yog_ids::platform::host_tag(), ".deb".into());
+            let package = packages.join(name);
+            expected.push(reference_program(&package, id, program, temp.path()));
+            releases.insert(
+                (id.into(), version.into()),
+                package_release(&ctx, id, version, &package),
+            );
+            changes.push(Change::Install {
+                id: id.into(),
+                version: version.into(),
+            });
+        }
+        apply(
+            &catalog,
+            &plan(changes, releases),
+            Mode::DownloadAllThenInstall,
+            true,
+            &ctx,
+        )
+        .unwrap();
+        let inventory = Components::read(&home.components_file()).unwrap();
+        for ((id, version, program, _), bytes) in deliveries.iter().zip(&expected) {
+            let installed = inventory
+                .installed
+                .iter()
+                .find(|item| item.id == *id)
+                .unwrap();
+            let executable = home.product_dir(id, version).join("usr/bin").join(program);
+            assert_eq!(installed.version, *version);
+            assert_eq!(installed.path, executable);
+            assert_eq!(fs::read(&executable).unwrap(), *bytes);
+            let desktop =
+                fs::read_to_string(data.join("applications").join(format!("{id}.desktop")))
+                    .unwrap();
+            assert!(desktop.contains(executable.to_str().unwrap()));
+        }
+        let (nightly, version, _, _) = deliveries[1];
+        apply(
+            &catalog,
+            &plan(
+                vec![Change::Remove {
+                    id: nightly.into(),
+                    version: version.into(),
+                }],
+                BTreeMap::new(),
+            ),
+            Mode::default(),
+            true,
+            &ctx,
+        )
+        .unwrap();
+        assert!(!home.product_dir(nightly, version).exists());
+        assert!(!data.join("applications/yog.idle.nightly.desktop").exists());
+        let inventory = Components::read(&home.components_file()).unwrap();
+        assert_eq!(inventory.installed.len(), 1);
+        assert_eq!(inventory.installed[0].id, "yog.idle");
+        assert_eq!(fs::read(&inventory.installed[0].path).unwrap(), expected[0]);
+        assert!(data.join("applications/yog.idle.desktop").exists());
+    }
+}
