@@ -34,12 +34,11 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
 }) {
   const t = useT();
   const [page, setPage] = useState<Page>("workloads");
-  const { selection, plan, error, toggleWorkload, setComponent, setVersion } = useModify(product.id);
+  const { selection, plan, reasons, error, toggleWorkload, setComponent, setVersion } = useModify(product.id);
   const installing = product.installed === null;
   const ids = snapshot.productWorkloads.find(([id]) => id === product.id)?.[1] ?? [];
   const workloads = snapshot.workloads.filter((w) => ids.includes(w.id));
   const chosen = workloads.filter((w) => selection?.workloads.includes(w.id));
-  const reasons = plan?.reasons ?? {};
   const nothingToDo = plan !== null && plan.changes.length === 0 && !plan.selectionChanged;
   const blocked = !selection || !plan || plan.conflicts.length > 0;
 
@@ -84,7 +83,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
             <LocationsTab home={snapshot.home} cache={snapshot.cache} keepDownloads={settings.keepDownloads} onKeepDownloads={(keepDownloads) => onSettings({ ...settings, keepDownloads })} />
           )}
         </main>
-        <DetailsPanel workloads={chosen} components={snapshot.components} reasons={reasons} onSet={setComponent} />
+        <DetailsPanel workloads={chosen} components={snapshot.components} reasons={reasons} versions={selection?.versions ?? {}} onSet={setComponent} />
       </div>
       {plan && plan.conflicts.length > 0 && (
         <div className="yi-conflicts">

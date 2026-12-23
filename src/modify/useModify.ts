@@ -10,22 +10,33 @@ const withId = (list: string[], id: string) => (list.includes(id) ? list : [...l
 /** The Modify window's checkboxes for `product`, and what they'd do. */
 export function useModify(product: string) {
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [plan, setPlan] = useState<PlanView | null>(null);
+  const [planned, setPlanned] = useState<{ product: string; selection: Selection; value: PlanView } | null>(null);
+  const plan = planned?.product === product && planned.selection === selection ? planned.value : null;
   const [error, setError] = useState<unknown>(null);
+  const [lastReasons, setLastReasons] = useState<Record<string, Why>>({});
 
   useEffect(() => {
-    api.selectionOf(product).then(setSelection, (e) => setError(e));
+    let current = true;
+    setSelection(null);
+    setPlanned(null);
+    setLastReasons({});
+    api.selectionOf(product).then(
+      (s) => { if (current) setSelection(s); },
+      (e) => { if (current) setError(e); },
+    );
+    return () => { current = false; };
   }, [product]);
 
   useEffect(() => {
     if (!selection) return;
     let current = true;
-    setPlan(null);
+    setPlanned(null);
     const timer = setTimeout(() => {
       api.plan(product, selection).then(
         (p) => {
           if (!current) return;
-          setPlan(p);
+          setPlanned({ product, selection, value: p });
+          setLastReasons(p.reasons);
           setError(null);
         },
         (e) => { if (current) setError(e); },
@@ -55,7 +66,7 @@ export function useModify(product: string) {
       return { ...s, versions: { ...s.versions, [id]: versions } };
     });
 
-  return { selection, plan, error, toggleWorkload, setComponent, setVersion };
+  return { selection, plan, reasons: lastReasons, error, toggleWorkload, setComponent, setVersion };
 }
 
 /** Whether a component in for `why` can be cleared by hand. */

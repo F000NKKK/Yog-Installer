@@ -3,9 +3,18 @@ import type { Component, Why, Workload } from "../api";
 import { clearable } from "./useModify";
 
 /** Installation details: each chosen workload's included and optional parts, then the individual components. */
-export function DetailsPanel({ workloads, components, reasons, onSet }: { workloads: Workload[]; components: Component[]; reasons: Record<string, Why>; onSet: (id: string, on: boolean, why: Why | undefined) => void }) {
+export function DetailsPanel({ workloads, components, reasons, versions, onSet }: { workloads: Workload[]; components: Component[]; reasons: Record<string, Why>; versions: Record<string, string[]>; onSet: (id: string, on: boolean, why: Why | undefined) => void }) {
   const t = useT();
   const name = (id: string) => t(components.find((c) => c.id === id)?.name ?? id);
+  const componentLabel = (id: string) => {
+    const component = components.find((c) => c.id === id);
+    const selected = reasons[id] && component?.versions.length
+      ? versions[id] ?? (component.latest ? [component.latest] : component.installed ? [component.installed] : [])
+      : [];
+    return <span className="yi-detail-label">{name(id)}
+      {selected.length > 0 && <span className="yi-detail-versions">{selected.join(", ")}</span>}
+    </span>;
+  };
   const inWorkloads = new Set(workloads.flatMap((w) => [...w.required, ...w.recommended, ...w.optional]));
   const individual = Object.entries(reasons).filter(([id]) => !inWorkloads.has(id));
 
@@ -17,7 +26,7 @@ export function DetailsPanel({ workloads, components, reasons, onSet }: { worklo
         <span className="yi-detail-mark">
           <input type="checkbox" checked={on} disabled={on && !clearable(why)} onChange={(e) => onSet(id, e.target.checked, why)} />
         </span>
-        <span>{name(id)}</span>
+        {componentLabel(id)}
       </label>
     );
   };
@@ -36,7 +45,7 @@ export function DetailsPanel({ workloads, components, reasons, onSet }: { worklo
               <span className="yi-detail-mark">
                 <Icon name="check" size={12} />
               </span>
-              <span>{name(id)}</span>
+              {componentLabel(id)}
             </div>
           ))}
           {w.recommended.length + w.optional.length > 0 && <div className="yi-detail-heading">{t("Optional")}</div>}

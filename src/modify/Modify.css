@@ -188,6 +188,18 @@
   margin: 0;
 }
 
+.yi-detail-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.yi-detail-versions {
+  display: block;
+  color: var(--sp-text-muted);
+  font-size: var(--sp-font-size-sm);
+  margin-top: var(--sp-space-2xs);
+}
+
 .yi-detail-row--included {
   color: var(--sp-text-muted);
 }
