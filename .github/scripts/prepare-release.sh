@@ -15,9 +15,6 @@ if [[ "$GITHUB_REF_TYPE" == branch ]]; then
   version=$(git show "$source_sha:src-tauri/tauri.conf.json" | jq -er .version)
   [[ "$requested_version" == "$version" ]]
   tag="v$version"
-  # The request is reviewed only against a completed successful CI run of its source.
-  gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$ci_workflow/runs" -f head_sha="$source_sha" -f branch=master -f status=success \
-    | jq -e --arg sha "$source_sha" '.workflow_runs | any(.head_sha == $sha and .conclusion == "success" and .event == "push")' >/dev/null
 elif [[ "$GITHUB_REF_TYPE" == tag ]]; then
   version=$(jq -er .version src-tauri/tauri.conf.json)
   tag=$GITHUB_REF_NAME
@@ -26,6 +23,9 @@ else
   exit 1
 fi
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+# Both manually pushed tags and branch requests require successful CI on the exact source.
+gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$ci_workflow/runs" -f head_sha="$source_sha" -f branch=master -f status=success \
+  | jq -e --arg sha "$source_sha" '.workflow_runs | any(.head_sha == $sha and .conclusion == "success" and .event == "push")' >/dev/null
 notes="docs/releases/$version.md"
 [[ -s "$notes" ]]
 # An existing tag must dereference to the approved source. Never move a tag.

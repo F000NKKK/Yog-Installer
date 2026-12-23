@@ -28,7 +28,7 @@ case "$*" in
     if [[ ${MOCK_MISSING_ASSET:-0} == 1 ]]; then
       printf '{"id":123,"tag_name":"v1.2.3","draft":true,"target_commitish":"%s","assets":[]}\n' "$MOCK_SHA"; exit 0
     fi
-    printf '{"id":123,"tag_name":"v1.2.3","draft":true,"target_commitish":"%s","assets":[{"name":"app_1.2.3_amd64.AppImage","state":"uploaded","size":1},{"name":"app_1.2.3_x64-setup.exe","state":"uploaded","size":1},{"name":"app_1.2.3_universal.app.tar.gz","state":"uploaded","size":1},{"name":"app_1.2.3_amd64.deb","state":"uploaded","size":1},{"name":"registry.toml","state":"uploaded","size":1}]}\n' "$MOCK_SHA" | jq --argjson size "${MOCK_SIZE:-1}" --argjson draft "$( [[ -e "$MOCK_PUBLISHED" ]] && echo false || echo true )" '.assets[0].size=$size | .draft=$draft';;
+    printf '{"id":123,"tag_name":"v1.2.3","draft":true,"target_commitish":"%s","assets":[{"name":"app_1.2.3_amd64.AppImage","state":"uploaded","size":1},{"name":"app_1.2.3_x64-setup.exe","state":"uploaded","size":1},{"name":"app_1.2.3_universal.app.tar.gz","state":"uploaded","size":1},{"name":"app_1.2.3_amd64.deb","state":"uploaded","size":1},{"name":"registry.toml","state":"uploaded","size":1}]}\n' "$MOCK_SHA" | jq --argjson size "${MOCK_SIZE:-1}" --argjson draft "$( [[ -e "$MOCK_PUBLISHED" ]] && echo false || echo true )" --arg wrong "${MOCK_WRONG_ASSET:-0}" '.assets[0].size=$size | .draft=$draft | if $wrong == "1" then .assets[0].name = "app_0.0.1_amd64.AppImage" else . end';;
   'release edit v1.2.3 --draft=false') touch "$MOCK_PUBLISHED";;
   'release view v1.2.3 --json isDraft,tagName,assets')
     printf '{"isDraft":false,"tagName":"v1.2.3","assets":[{"name":"app_1.2.3_amd64.AppImage","state":"uploaded","size":1},{"name":"app_1.2.3_x64-setup.exe","state":"uploaded","size":1},{"name":"app_1.2.3_universal.app.tar.gz","state":"uploaded","size":1},{"name":"app_1.2.3_amd64.deb","state":"uploaded","size":1},{"name":"registry.toml","state":"uploaded","size":1}]}\n';;
@@ -49,7 +49,7 @@ git config user.name test
 git config user.email test@example.invalid
 git remote add origin "$base/remote"
 mkdir -p src-tauri docs/releases
-printf '{"version":"1.2.3"}\n' > src-tauri/tauri.conf.json
+printf '{"version":"1.2.3","productName":"app"}\n' > src-tauri/tauri.conf.json
 printf '# Release notes\n' > docs/releases/1.2.3.md
 git add .
 git commit --quiet -m source
@@ -65,6 +65,13 @@ if MOCK_CI=failure gate; then echo 'CI failure accepted' >&2; exit 1; fi
 # A mismatched source SHA cannot create a draft.
 if MOCK_SHA=0000000000000000000000000000000000000000 gate; then echo 'wrong CI commit accepted' >&2; exit 1; fi
 [[ ! -e "$MOCK_STATE" ]]
+# A directly pushed tag must also pass the same exact-CI gate.
+git push --quiet origin "$MOCK_SHA:refs/tags/v1.2.3"
+git checkout --quiet --detach "$MOCK_SHA"
+if GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v1.2.3 MOCK_CI=failure gate; then echo 'unverified direct tag accepted' >&2; exit 1; fi
+[[ ! -e "$MOCK_STATE" ]]
+git push --quiet origin :refs/tags/v1.2.3
+git checkout --quiet -
 # The valid request creates one draft despite two stale list responses.
 MOCK_DELAY=2 gate
 [[ "$(cat "$MOCK_STATE.reads")" == 3 ]]
@@ -79,6 +86,8 @@ export SOURCE_SHA="$MOCK_SHA" RELEASE_TAG=v1.2.3 RELEASE_ID=123
 if MOCK_MISSING_ASSET=1 bash "$scripts/publish-release.sh"; then echo 'incomplete package matrix accepted' >&2; exit 1; fi
 [[ ! -e "$MOCK_PUBLISHED" && -z "$(git ls-remote --tags origin)" ]]
 if MOCK_SIZE=0 bash "$scripts/publish-release.sh"; then echo 'empty package accepted' >&2; exit 1; fi
+[[ ! -e "$MOCK_PUBLISHED" && -z "$(git ls-remote --tags origin)" ]]
+if MOCK_WRONG_ASSET=1 bash "$scripts/publish-release.sh"; then echo 'wrong-version package accepted' >&2; exit 1; fi
 [[ ! -e "$MOCK_PUBLISHED" && -z "$(git ls-remote --tags origin)" ]]
 bash "$scripts/publish-release.sh"
 [[ -e "$MOCK_PUBLISHED" ]]

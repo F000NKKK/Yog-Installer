@@ -94,6 +94,10 @@ jobs:
         working-directory: yog/Yog-Installer
         run: npm ci
 
+      - name: Check paired Tauri release lines
+        working-directory: yog/Yog-Installer
+        run: node .github/scripts/check-tauri-versions.mjs
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -115,7 +119,22 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.release.outputs.tag }}
-        run: gh release upload "$RELEASE_TAG" catalog/registry.toml --clobber
+          SOURCE_SHA: ${{ needs.release.outputs.source_sha }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          test -s catalog/registry.toml
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID")"
+          jq -e --arg tag "$RELEASE_TAG" --argjson id "$RELEASE_ID" '.id == $id and .tag_name == $tag' <<<"$release" >/dev/null
+          if jq -e '.assets | any(.name == "registry.toml")' <<<"$release" >/dev/null; then
+            mkdir -p "$RUNNER_TEMP/registry-existing"
+            gh release download "$RELEASE_TAG" --pattern registry.toml --dir "$RUNNER_TEMP/registry-existing"
+            cmp catalog/registry.toml "$RUNNER_TEMP/registry-existing/registry.toml"
+          else
+            jq -e --arg sha "$SOURCE_SHA" '.draft and .target_commitish == $sha' <<<"$release" >/dev/null
+            gh release upload "$RELEASE_TAG" catalog/registry.toml
+          fi
 
   publish:
     needs: [release, build, catalog]

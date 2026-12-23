@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
-[[ "v$(jq -er .version src-tauri/tauri.conf.json)" == "$RELEASE_TAG" ]]
+version=$(jq -er .version src-tauri/tauri.conf.json)
+[[ "v$version" == "$RELEASE_TAG" ]]
+product=$(jq -er .productName src-tauri/tauri.conf.json)
+prefix="${product// /.}_${version}_"
 release=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID")
 # Match the packages the Installer catalog actually consumes on each platform.
 validate_assets() {
-  jq -e --arg tag "$RELEASE_TAG" --argjson id "$RELEASE_ID" '
+  jq -e --arg tag "$RELEASE_TAG" --argjson id "$RELEASE_ID" --arg prefix "$prefix" '
     . as $release
     | .id == $id and .tag_name == $tag
-    and all(["_amd64.AppImage", "_x64-setup.exe", "_universal.app.tar.gz", "registry.toml"][];
-      . as $suffix | any($release.assets[];
-        (.name | endswith($suffix)) and .state == "uploaded"
+    and all(["amd64.AppImage", "x64-setup.exe", "universal.app.tar.gz"] | map($prefix + .) | . + ["registry.toml"] | .[];
+      . as $name | any($release.assets[];
+        .name == $name and .state == "uploaded"
         and (.size | type == "number" and . > 0)))' >/dev/null
 }
 validate_assets <<< "$release"
