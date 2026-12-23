@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased — 2.0.0]
+
+- Repository-owned catalog fragments, localized display names and exact release compatibility descriptors.
+- Independent Stable and Nightly product identities; separate selectable development component versions and per-product ownership.
+- Version-specific archive, Cargo, JDK and Rustup backends; legacy receipts and verified external tools remain intact.
+- Exact APT upgrade candidates, scoped compatibility, coherent catalog snapshots, operation reservation and stale-preview protection.
+- Substrate Platform 0.7.0 UI.
+- Runtime profile integration and native end-to-end acceptance remain release gates; not a published 2.0 release.
+
+[Release readiness checklist](docs/2.0-readiness.md).
+
 ## [1.8.1]
 
 - Require Yog CLI 0.59.0 and publish catalog revision 6.

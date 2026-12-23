@@ -41,6 +41,23 @@ See the [1.8.1 release notes](docs/releases/1.8.1.md) for Yog CLI 0.59.0, runtim
 
 Installer checks compatibility before installing. If a download is interrupted, it can resume it. Installer-managed files normally live in `~/.yog` (or `$YOG_HOME`); `components.ydata` records installed components, and the Installer leaves `local.toml` overrides alone. System packages are managed separately.
 
+## Installer 2.0 (in development)
+
+The catalog, not the Installer binary, defines products, workloads, components,
+versions, dependencies and localized names. Stable and Nightly editor channels
+have separate identities and follow their newest eligible release; this is not
+an old-editor-version picker. Independently versioned SDKs and tools can coexist
+when their owning catalog and runtime support parallel installation.
+
+The Installer verifies exact release compatibility against each product's
+selected profile. Existing receipts and system-managed packages remain valid;
+shared tools are not removed when one product changes its selection. A stale
+installation plan must be reviewed again before files are changed.
+
+The 2.0 integration is not released yet. See the [catalog contract](catalog/README.md)
+and [release readiness checklist](docs/2.0-readiness.md) for what is implemented
+and what still needs end-to-end verification.
+
 ## Build from source
 
 Use Node.js 22, Rust 1.100.0 and your platform's Tauri system dependencies. Use the same checkout layout and dependency revisions as the [release workflow](.github/workflows/release.yml).

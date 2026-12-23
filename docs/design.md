@@ -10,10 +10,10 @@ the editor and itself.
 | Kind | Examples | Where it goes |
 |---|---|---|
 | **Products** | Yog IDLE | `~/.yog/products/<id>/<version>` (a launcher entry for the OS) |
-| **Build tools** | Rust toolchain and the five targets a `.yog` carries, zig, cargo-zigbuild, the Yog CLI | rustup's and cargo's own places (`~/.cargo`) |
-| **Java** | JDK 17, 21, 25 (Temurin) | `~/.yog/jdk/<major>/<version>` |
+| **Build tools** | Rustup families, Zig, Cargo executables | Rustup's own location, global Cargo root for legacy tools, isolated component/version roots for parallel Cargo tools |
+| **Java** | Catalog-declared Temurin JDK majors | legacy `~/.yog/jdk/<major>/<version>` or isolated component/version roots |
 | **SDKs** | Yog Mod Loader SDK (a release's source, run by its `build.sh`) | `~/.yog/components/<id>/<version>` (existing SDK receipt paths retained) |
-| **Game instances** (later) | Fabric 26.2 with the Yog jar of a release | `~/.yog/instances/<loader>-<mc>` |
+
 
 Everything installed is listed in `~/.yog/components.ydata` (crate
 `yog-home`, in Yog-Mod-Loader): id, version, path. Only the Installer
@@ -22,6 +22,8 @@ overrides — our loader checkout, a JDK of its own, the NVIDIA card — go in
 `~/.yog/local.toml`, written by hand and never touched by the Installer.
 
 ## The channel (catalog)
+
+See the [repository catalog contract](../catalog/README.md) for the authoring and publication rules.
 
 Catalog entries may carry `localized = { ru = { name = "…" }, "zh-CN" = { name = "…", description = "…" } }`. Display text belongs to the repository defining the product, workload, component or group, not to the Installer. Names are not identities. The UI resolves the current language and falls back to the entry's source text; these values never register or override application translation keys.
 
@@ -52,7 +54,8 @@ A source is one of:
 | `git` | the repo's release tags | the tag's source archive, unpacked |
 | `crate` | crates.io | `cargo install --locked <name>@<version>` |
 | `rustup` | the toolchain the catalog names | `rustup toolchain install` |
-| `rust-targets` | the five `.yog` platforms | `rustup target add` |
+| `rust-targets` | the catalog's declared target list | `rustup target add` |
+| `rust-component` | an extra for a declared Rustup family | `rustup component add` and optional read-only probe |
 | `adoptium` | Adoptium's API, newest of a major | download, unpack |
 | `zig` | ziglang.org's index, newest stable | download, unpack |
 
@@ -68,9 +71,9 @@ supply arbitrary command arguments or escape that sysroot through a path.
 
 ## Installer 2.0 architecture
 
-The release target is a repository-owned catalog contract. The installer will
-discover products and release descriptors, resolve dependencies from the
-selected release, and retain separate installations for active delivery
+The release target is a repository-owned catalog contract. The Installer discovers
+products and release descriptors, resolves dependencies against the selected
+profile, and supports separate installations for active delivery
 channels and independently versioned development components. Product cards
 follow the newest eligible release in their declared channel; they do not
 offer arbitrary older editor builds. Stable and Nightly have separate
@@ -96,6 +99,8 @@ a selection can pin multiple versions from the verified release history.
 The plan keys downloads by component and version and only removes versions
 previously selected by that product and no longer selected by any other.
 Legacy selections without pins conservatively protect their installed versions.
+External tool paths are recorded only from verified detection; they are not
+managed receipts or removal targets. Overrides in `local.toml` remain untouched.
 Cargo executable components can also declare parallel versions when their
 executable and version probe are specified. The installer uses a private
 component/version root, verifies the binary before atomically replacing
@@ -134,6 +139,32 @@ published SHA-256 digest. A release shared by multiple components can add a
 constraints are conjunctive. For example, an SDK may require Rust while the
 same release's debug symbols do not.
 
+## Operation consistency
+
+A refresh publishes one immutable catalog and release snapshot. Every plan
+retains that snapshot through detection, validation and execution. Concurrent
+refreshes are serialized; a reader never observes a partially refreshed graph.
+
+The preview fingerprint covers the complete catalog, the selected product and
+components, resolved versioned changes, asset identities, installed records,
+ownership and compatibility metadata. Apply recomputes it under the operation
+reservation; stale requests fail before writing the pending journal. The Modify
+window stays open and re-plans without dropping selections. A direct APT update
+also checks the advertised exact source and version, and preflights published
+requirements for that exact version if known. External Debian revisions are
+not silently mapped to a GitHub version.
+
+Mutating commands reserve the operation before reading installed state and keep
+it until the journal is settled, including errors and cancellation. The final
+progress event follows that cleanup. The in-process reservation does not claim
+to coordinate independently started Installer processes.
+
+An interrupted operation records the product, selection and download mode in
+`pending.ydata` in the Installer cache. On resume, the selection is resolved
+again against actual installed receipts and current release metadata. Already
+downloaded complete assets are reused only after verification; prior successful
+component changes remain in the inventory. See [release readiness](2.0-readiness.md).
+
 ## Engine (`yog-installer-core`)
 
 | Module | Job |
@@ -142,13 +173,17 @@ same release's debug symbols do not.
 | `platform` | this machine's platform tag (`linux-x86_64`) |
 | `http` | GET JSON, downloads with progress, verification, cancellation |
 | `releases` | a source's versions |
-| `state` | what's installed (components.ydata) and what's newer |
+| `detect` | installed managed receipts and external tools |
+| `channel_state` | immutable catalog and release snapshot |
+| `ownership` | per-product selection and external binding receipts |
+| `versioned` | version-specific planning, compiler selection and shared ownership |
+| `operation`, `fingerprint` | exclusive in-process mutation and reviewed-plan identity |
 | `selection` | workloads + components chosen → components → changes |
 | `compat` | version requirements |
 | `install` | one change, per source kind |
 | `engine` | a whole plan: download, install, record; progress events |
 
-No file over 800 lines (in practice, under 300).
+See the repository's [Craftbook rules](../.agents/rules/craftbook.md) for structure and quality limits.
 
 ## App (`src-tauri/`, `src/`)
 
