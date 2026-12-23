@@ -20,7 +20,9 @@ elif [[ $# == 0 ]]; then
     printf 'Package: %s\nVersion: 2.8.0\nArchitecture: amd64\nMaintainer: Test <test@example.invalid>\nDescription: Synthetic engine test fixture\n' "$program" >"$root/DEBIAN/control"
     printf '#!/bin/sh\necho %s\n' "$channel" >"$root/usr/bin/$program"
     chmod +x "$root/usr/bin/$program"
-    dpkg-deb --build --root-owner-group "$root" "$tmp/packages/$channel.deb"
+    codec=zstd
+    if [[ "$channel" == nightly ]]; then codec=xz; fi
+    dpkg-deb "-Z$codec" --build --root-owner-group "$root" "$tmp/packages/$channel.deb"
   done
 else
   echo "Usage: $0 [stable.deb nightly.deb]" >&2

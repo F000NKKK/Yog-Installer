@@ -1,4 +1,4 @@
-//! Unpacking archives as a stream — zip, tar.gz, tar.xz — so a download is
+//! Unpacking archives as a stream — zip, tar.gz, tar.xz, tar.zst — so a download is
 //! unpacked while it arrives; never outside the folder they go into,
 //! optionally without the one folder they're all in.
 
@@ -12,6 +12,7 @@ pub enum Kind {
     Zip,
     TarGz,
     TarXz,
+    TarZst,
 }
 
 impl Kind {
@@ -24,6 +25,8 @@ impl Kind {
             Some(Self::TarGz)
         } else if n.ends_with(".tar.xz") {
             Some(Self::TarXz)
+        } else if n.ends_with(".tar.zst") || n.ends_with(".tzst") {
+            Some(Self::TarZst)
         } else {
             None
         }
@@ -59,6 +62,11 @@ pub fn unpack_stream(
             .map_err(|e| e.to_string()),
         Kind::TarXz => untar(lzma_rust2::XzReader::new(reader, true), dest, strip, cancel)
             .map_err(|e| e.to_string()),
+        Kind::TarZst => {
+            let decoder = ruzstd::decoding::StreamingDecoder::new(reader)
+                .map_err(|error| error.to_string())?;
+            untar(decoder, dest, strip, cancel).map_err(|error| error.to_string())
+        }
     }
 }
 
@@ -135,6 +143,8 @@ mod tests {
             Kind::of("zig-x86_64-linux-0.13.0.tar.xz"),
             Some(Kind::TarXz)
         );
+        assert_eq!(Kind::of("data.tar.zst"), Some(Kind::TarZst));
+        assert_eq!(Kind::of("bundle.tzst"), Some(Kind::TarZst));
         assert_eq!(Kind::of("jdk.ZIP"), Some(Kind::Zip));
         assert_eq!(Kind::of("Yog.IDLE_2.0.0_amd64.AppImage"), None);
     }
