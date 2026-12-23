@@ -1,6 +1,6 @@
 # Repository catalog registry: it contains discovery coordinates, not product definitions.
 schema = 1
-revision = 16
+revision = 17
 
 [installer]
 name = "Yog Installer"

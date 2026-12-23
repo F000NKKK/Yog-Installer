@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.1]
+
+- Resolve historical product release constraints without silently changing pinned tool versions.
+- Treat exact release requirements as mandatory components and choose compatible defaults.
+- Stage and verify APT upgrade dependencies before committing the new product profile; retain the old profile on failure.
+
+[Release notes](docs/releases/2.0.1.md).
+
 ## [2.0.0]
 
 - Repository-owned catalog fragments, localized display names and exact release compatibility descriptors.
