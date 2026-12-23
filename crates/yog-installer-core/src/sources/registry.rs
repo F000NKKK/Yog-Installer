@@ -230,6 +230,22 @@ impl Registry {
     }
 }
 
+/// Compose the exact owner checkouts supplied to a native acceptance test.
+#[cfg(test)]
+pub(crate) fn native_owner_catalog(
+    idle: &std::path::Path,
+    loader: &std::path::Path,
+) -> Result<Catalog, String> {
+    Registry::built_in().assemble(|entry| {
+        let path = match entry.repo.as_str() {
+            "F000NKKK/Yog-IDLE" => idle,
+            "F000NKKK/Yog-Mod-Loader" => loader,
+            _ => return Err(format!("No native test catalog for {}", entry.repo)),
+        };
+        std::fs::read_to_string(path).map_err(|error| error.to_string())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

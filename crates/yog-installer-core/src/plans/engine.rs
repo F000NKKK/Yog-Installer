@@ -707,6 +707,26 @@ mod native_package_tests {
         }
     }
 
+    fn package_version(package: &Path, nightly: bool) -> String {
+        let metadata = Command::new("dpkg-deb")
+            .args(["-f"])
+            .arg(package)
+            .arg("Version")
+            .output()
+            .unwrap();
+        assert!(metadata.status.success());
+        let version = std::str::from_utf8(&metadata.stdout).unwrap().trim();
+        if !nightly {
+            return version.to_owned();
+        }
+        let (_, stamp) = version
+            .split_once("-nightly.")
+            .expect("Nightly package version must carry its release stamp");
+        let (day, time) = stamp.split_once('.').unwrap();
+        assert_eq!(day.len(), 8);
+        format!("nightly-{day}-{:06}", time.parse::<u32>().unwrap())
+    }
+
     fn reference_program(package: &Path, product: &str, program: &str, root: &Path) -> Vec<u8> {
         let metadata = Command::new("dpkg-deb")
             .args(["-f"])
@@ -727,18 +747,122 @@ mod native_package_tests {
         fs::read(directory.join("usr/bin").join(program)).unwrap()
     }
 
-    fn bind_native_profiles(catalog: &Catalog, ctx: &Context, inventory: &Components, cli: &Path) {
-        use crate::machine::detect::Found;
-        use crate::plans::{selection::Selection, versioned::Planning};
-        let version = Command::new(cli).arg("--version").output().unwrap();
-        assert!(version.status.success());
-        assert_eq!(
-            String::from_utf8_lossy(&version.stdout).trim(),
-            "yog 0.60.0"
+    const CLI: &str = "yog.cli";
+    const ANALYZER: &str = "yog.script.analyzer";
+    const COMPILER: &str = "rust.toolchain";
+
+    struct NativeTools {
+        cli: crate::machine::detect::Found,
+        analyzer: Option<crate::machine::detect::Found>,
+        manifest: crate::plans::compat::ReleaseManifest,
+    }
+
+    fn external_tool(catalog: &Catalog, id: &str, path: &Path) -> crate::machine::detect::Found {
+        let path = fs::canonicalize(path).unwrap();
+        let Source::Crate {
+            executable: Some(executable),
+            ..
+        } = &catalog.component(id).unwrap().source
+        else {
+            panic!("native tool must declare an executable identity");
+        };
+        let output = Command::new(&path).arg("--version").output().unwrap();
+        assert!(output.status.success());
+        let version = executable
+            .version(std::str::from_utf8(&output.stdout).unwrap())
+            .unwrap();
+        crate::machine::detect::Found {
+            id: id.into(),
+            version,
+            path: Some(path),
+            managed: false,
+        }
+    }
+
+    fn native_tools(catalog: &Catalog) -> Option<NativeTools> {
+        use crate::plans::compat::ReleaseManifest;
+        let cli = std::env::var_os("YOG_NATIVE_CLI");
+        let analyzer = std::env::var_os("YOG_NATIVE_ANALYZER");
+        if cli.is_none() {
+            assert!(
+                analyzer.is_none(),
+                "YOG_NATIVE_ANALYZER requires YOG_NATIVE_CLI"
+            );
+            return None;
+        }
+        let cli = external_tool(catalog, CLI, Path::new(&cli.unwrap()));
+        let analyzer = analyzer.map(|path| external_tool(catalog, ANALYZER, Path::new(&path)));
+        let manifest = std::env::var_os("YOG_NATIVE_MANIFEST").map_or_else(
+            || {
+                assert!(
+                    analyzer.is_none(),
+                    "Standalone native smoke requires the candidate release manifest"
+                );
+                // Legacy published acceptance fixture (2.9.0) is deliberately kept
+                // on the compatible old CLI; no legacy path in production.
+                serde_json::from_str::<ReleaseManifest>(
+                    r#"{"requires":{"yog.cli":">=0.60.0, <0.61.0","rust.toolchain":">=1.100.0"}}"#,
+                )
+                .unwrap()
+            },
+            |path| serde_json::from_slice(&fs::read(path).unwrap()).unwrap(),
         );
+        assert!(manifest.requires.contains_key(CLI) && manifest.requires.contains_key(COMPILER));
+        assert_eq!(manifest.requires.contains_key(ANALYZER), analyzer.is_some());
+        if analyzer.is_none() {
+            assert!(crate::plans::compat::meets(
+                &cli.version,
+                ">=0.60.0, <0.61.0"
+            ));
+        } else {
+            assert!(
+                !Command::new(cli.path.as_ref().unwrap())
+                    .args(["lsp", "--help"])
+                    .output()
+                    .unwrap()
+                    .status
+                    .success(),
+                "The new CLI must not expose the legacy LSP subcommand"
+            );
+        }
+        Some(NativeTools {
+            cli,
+            analyzer,
+            manifest,
+        })
+    }
+
+    fn native_catalog() -> Catalog {
+        if std::env::var_os("YOG_NATIVE_ANALYZER").is_some() {
+            let idle =
+                std::env::var_os("YOG_NATIVE_IDLE_CATALOG").expect("Missing exact IDLE catalog");
+            let loader = std::env::var_os("YOG_NATIVE_LOADER_CATALOG")
+                .expect("Missing exact Loader catalog");
+            crate::sources::registry::native_owner_catalog(Path::new(&idle), Path::new(&loader))
+                .unwrap()
+        } else {
+            Catalog::parse(include_str!(
+                "../../../../catalog/test-current-fixture.toml"
+            ))
+            .unwrap()
+        }
+    }
+
+    fn bind_native_profiles(
+        catalog: &Catalog,
+        ctx: &Context,
+        inventory: &Components,
+        tools: &NativeTools,
+    ) {
+        use crate::machine::detect::Found;
+        use crate::plans::{compat::check, selection::Selection, versioned::Planning};
         let rust = Command::new("rustc").arg("--version").output().unwrap();
         assert!(rust.status.success());
-        assert!(String::from_utf8_lossy(&rust.stdout).starts_with("rustc 1.100.0 "));
+        let rust_version = String::from_utf8_lossy(&rust.stdout)
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .to_owned();
         let mut installed = inventory
             .installed
             .iter()
@@ -750,21 +874,19 @@ mod native_package_tests {
             })
             .collect::<Vec<_>>();
         installed.extend([
+            tools.cli.clone(),
             Found {
-                id: "yog.cli".into(),
-                version: "0.60.0".into(),
-                path: Some(cli.to_owned()),
-                managed: false,
-            },
-            Found {
-                id: "rust.toolchain".into(),
-                version: "1.100.0".into(),
+                id: COMPILER.into(),
+                version: rust_version,
                 path: None,
                 managed: false,
             },
         ]);
-        // A pre-versioned Stable receipt is migrated by the same Planner
-        // used by Modify, then Nightly receives its own selection.
+        installed.extend(tools.analyzer.clone());
+
+        // The pre-versioned Stable receipt knows only its old CLI/compiler.
+        // The actual target manifest is what adds the standalone analyzer to
+        // the migrated profile, exactly as the production Modify planner does.
         fs::write(
             ctx.home.root().join("component-ownership.toml"),
             r#"
@@ -775,41 +897,100 @@ checked = ["yog.cli", "rust.toolchain"]
 "#,
         )
         .unwrap();
-        let selection = Selection {
-            checked: ["yog.cli".into(), "rust.toolchain".into()].into(),
-            versions: [
-                ("yog.cli".into(), ["0.60.0".into()].into()),
-                ("rust.toolchain".into(), ["1.100.0".into()].into()),
-            ]
-            .into(),
-            ..Default::default()
-        };
         for product in ["yog.idle", "yog.idle.nightly"] {
             let ownership = Ownership::read(ctx.home).unwrap();
             let chosen = if product == "yog.idle" {
                 ownership.selection(catalog, product, &installed)
             } else {
-                selection.clone()
+                Selection::default()
             };
-            assert_eq!(chosen, selection);
-            let plan = Planning {
+            let mut needs = tools.manifest.needs(product);
+            let product_version = installed
+                .iter()
+                .find(|f| f.id == product)
+                .unwrap()
+                .version
+                .clone();
+            if let Some(historical) = catalog
+                .product(product)
+                .unwrap()
+                .historical_requirements
+                .get(&product_version)
+            {
+                needs.refine(historical);
+            }
+            let (plan, _) = Planning {
                 catalog,
                 installed: &installed,
                 newest: &BTreeMap::new(),
                 parallel: &BTreeMap::new(),
                 ownership: &ownership,
             }
-            .build(product, &chosen)
+            .build_with_needs(product, &chosen, &needs)
             .unwrap();
             assert!(plan.changes.is_empty());
-            assert_eq!(plan.ownership.as_ref().unwrap().external[0].path, cli);
+            let versions = plan.profile_versions.as_ref().unwrap();
+            assert!(check(&[(product.into(), product_version, needs)], versions).is_empty());
+            let receipt = plan.ownership.as_ref().unwrap();
+            for tool in std::iter::once(&tools.cli).chain(tools.analyzer.as_ref()) {
+                assert!(receipt.external.iter().any(|binding| binding.id == tool.id
+                    && binding.version == tool.version
+                    && Some(&binding.path) == tool.path.as_ref()));
+            }
             apply(catalog, &plan, Mode::default(), true, ctx).unwrap();
+            let persisted = Ownership::read(ctx.home).unwrap();
+            assert!(!persisted.external_changed(product, &receipt.external));
+            let selection = persisted.selection(catalog, product, &installed);
+            for tool in std::iter::once(&tools.cli).chain(tools.analyzer.as_ref()) {
+                assert_eq!(selection.versions[&tool.id], [tool.version.clone()].into());
+            }
         }
     }
 
-    fn exchange_installed_lsp(executable: &Path, product: &str, home: &yog_home::Home) {
+    fn exchange_installed_lsp(
+        executable: &Path,
+        product: &str,
+        home: &yog_home::Home,
+        tools: &NativeTools,
+    ) {
+        let cli = Command::new(executable)
+            .args(["--yog-profile-tool", "yog", "--version"])
+            .env(yog_ids::env::HOME, home.root())
+            .env("YOG_PRODUCT_ID", product)
+            .output()
+            .unwrap();
+        assert!(
+            cli.status.success(),
+            "{}",
+            String::from_utf8_lossy(&cli.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&cli.stdout).trim(),
+            format!("yog {}", tools.cli.version)
+        );
+        let (args, version): (&[&str], &str) = if let Some(analyzer) = &tools.analyzer {
+            (
+                &["--yog-profile-tool", "yog-script-analyzer"],
+                &analyzer.version,
+            )
+        } else {
+            (&["--yog-profile-tool", "yog", "lsp"], &tools.cli.version)
+        };
+        exchange_lsp(executable, args, version, home, product);
+    }
+
+    fn exchange_lsp(
+        executable: &Path,
+        args: &[&str],
+        version: &str,
+        home: &yog_home::Home,
+        product: &str,
+    ) {
         use serde_json::json;
-        use std::{io::Write, process::Stdio};
+        use std::{
+            io::{BufRead, BufReader, Write},
+            process::Stdio,
+        };
         let uri = "file:///virtual-yog-package/Probe.ys";
         let requests = [
             json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}),
@@ -822,50 +1003,123 @@ checked = ["yog.cli", "rust.toolchain"]
             json!({"jsonrpc":"2.0","method":"exit","params":null}),
         ];
         let mut child = Command::new(executable)
-            .args(["--yog-profile-tool", "yog", "lsp"])
+            .args(args)
             .env(yog_ids::env::HOME, home.root())
             .env("YOG_PRODUCT_ID", product)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::inherit())
             .spawn()
             .unwrap();
         let mut stdin = child.stdin.take().unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut responses = BTreeMap::new();
+        // The standalone server analyzes on a worker. Do not send shutdown
+        // or EOF until the semantic response was actually received.
         for request in requests {
             let body = serde_json::to_vec(&request).unwrap();
             write!(stdin, "Content-Length: {}\r\n\r\n", body.len()).unwrap();
             stdin.write_all(&body).unwrap();
-        }
-        drop(stdin);
-        let output = child.wait_with_output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let mut bytes = output.stdout.as_slice();
-        let mut responses = BTreeMap::new();
-        while !bytes.is_empty() {
-            let end = bytes.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
-            let header = std::str::from_utf8(&bytes[..end]).unwrap();
-            let size: usize = header
-                .lines()
-                .find_map(|s| s.strip_prefix("Content-Length:"))
-                .unwrap()
-                .trim()
-                .parse()
-                .unwrap();
-            bytes = &bytes[end + 4..];
-            let message: serde_json::Value = serde_json::from_slice(&bytes[..size]).unwrap();
-            bytes = &bytes[size..];
-            if let Some(id) = message["id"].as_u64() {
-                assert!(message.get("error").is_none(), "{message}");
-                responses.insert(id, message["result"].clone());
+            stdin.flush().unwrap();
+            if let Some(id) = request["id"].as_u64() {
+                let response = read_lsp_response(&mut stdout, id);
+                responses.insert(id, response);
             }
         }
-        assert_eq!(responses[&1]["serverInfo"]["version"], "0.60.0");
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+        assert_eq!(responses[&1]["serverInfo"]["version"], version);
         assert!(!responses[&2]["data"].as_array().unwrap().is_empty());
         assert!(responses[&3].is_null());
+
+        fn read_lsp_response(stdout: &mut impl BufRead, id: u64) -> serde_json::Value {
+            loop {
+                let mut size = None;
+                loop {
+                    let mut line = String::new();
+                    assert!(
+                        stdout.read_line(&mut line).unwrap() > 0,
+                        "LSP exited before response {id}"
+                    );
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(length) = line.strip_prefix("Content-Length:") {
+                        size = Some(length.trim().parse::<usize>().unwrap());
+                    }
+                }
+                let mut bytes = vec![0; size.unwrap()];
+                stdout.read_exact(&mut bytes).unwrap();
+                let message: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                if let Some(response_id) = message["id"].as_u64() {
+                    assert_eq!(response_id, id);
+                    assert!(message.get("error").is_none(), "{message}");
+                    return message["result"].clone();
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires actual CLI and matching release metadata; standalone mode also requires analyzer and owner catalogs"]
+    fn native_profiles_bind_actual_tools() {
+        // Headless profile regression: use the real external binaries and
+        // real owner manifest, but do not claim a native editor package ran.
+        let catalog = native_catalog();
+        let tools = native_tools(&catalog).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let home = yog_home::Home::at(temp.path().join("home"));
+        fs::create_dir_all(home.root()).unwrap();
+        let cancel = Cancel::default();
+        let sink = |_: Event| {};
+        let ctx = Context {
+            home: &home,
+            cancel: &cancel,
+            sink: &sink,
+            cargo_bin: temp.path().join("bin"),
+        };
+        let fixtures = if tools.analyzer.is_some() {
+            [
+                ("yog.idle", "2.10.0"),
+                ("yog.idle.nightly", "nightly-20261224-000001"),
+            ]
+        } else {
+            [
+                ("yog.idle", "2.9.0"),
+                ("yog.idle.nightly", "nightly-20261223-092102"),
+            ]
+        };
+        let inventory = Components {
+            installed: fixtures
+                .into_iter()
+                .map(|(id, version)| Installed {
+                    id: id.into(),
+                    version: version.into(),
+                    path: temp.path().join(id),
+                })
+                .collect(),
+        };
+        inventory.write(&home.components_file()).unwrap();
+        bind_native_profiles(&catalog, &ctx, &inventory, &tools);
+        for product in &inventory.installed {
+            if let Some(analyzer) = &tools.analyzer {
+                exchange_lsp(
+                    analyzer.path.as_ref().unwrap(),
+                    &[],
+                    &analyzer.version,
+                    &home,
+                    &product.id,
+                );
+            } else {
+                exchange_lsp(
+                    tools.cli.path.as_ref().unwrap(),
+                    &["lsp"],
+                    &tools.cli.version,
+                    &home,
+                    &product.id,
+                );
+            }
+        }
     }
 
     #[test]
@@ -888,15 +1142,20 @@ checked = ["yog.cli", "rust.toolchain"]
             sink: &sink,
             cargo_bin: temp.path().join("bin"),
         };
-        let mut catalog = Catalog::parse(include_str!(
-            "../../../../catalog/test-current-fixture.toml"
-        ))
-        .unwrap();
+        let mut catalog = native_catalog();
+        let tools = native_tools(&catalog);
+        let stable_version = package_version(&packages.join("stable.deb"), false);
+        let nightly_version = package_version(&packages.join("nightly.deb"), true);
         let deliveries = [
-            ("yog.idle", "2.8.0", "yog-idle", "stable.deb"),
+            (
+                "yog.idle",
+                stable_version.as_str(),
+                "yog-idle",
+                "stable.deb",
+            ),
             (
                 "yog.idle.nightly",
-                "nightly-20261223-000001",
+                nightly_version.as_str(),
                 "yog-idle-nightly",
                 "nightly.deb",
             ),
@@ -950,12 +1209,10 @@ checked = ["yog.cli", "rust.toolchain"]
                     .unwrap();
             assert!(desktop.contains(executable.to_str().unwrap()));
         }
-        let native_cli = std::env::var_os("YOG_NATIVE_CLI");
-        if let Some(cli) = &native_cli {
-            let cli = fs::canonicalize(cli).unwrap();
-            bind_native_profiles(&catalog, &ctx, &inventory, &cli);
+        if let Some(tools) = &tools {
+            bind_native_profiles(&catalog, &ctx, &inventory, tools);
             for product in &inventory.installed {
-                exchange_installed_lsp(&product.path, &product.id, &home);
+                exchange_installed_lsp(&product.path, &product.id, &home, tools);
             }
         }
         let (nightly, version, _, _) = deliveries[1];
@@ -979,12 +1236,12 @@ checked = ["yog.cli", "rust.toolchain"]
         assert_eq!(inventory.installed[0].id, "yog.idle");
         assert_eq!(fs::read(&inventory.installed[0].path).unwrap(), expected[0]);
         assert!(data.join("applications/yog.idle.desktop").exists());
-        if let Some(cli) = native_cli {
-            assert!(Path::new(&cli).is_file());
+        if let Some(tools) = tools {
+            assert!(tools.cli.path.as_ref().unwrap().is_file());
             let receipt = fs::read_to_string(home.root().join("component-ownership.toml")).unwrap();
             assert!(receipt.contains("[selections.\"yog.idle\"]"));
             assert!(!receipt.contains("yog.idle.nightly"));
-            exchange_installed_lsp(&inventory.installed[0].path, "yog.idle", &home);
+            exchange_installed_lsp(&inventory.installed[0].path, "yog.idle", &home, &tools);
         }
     }
 }

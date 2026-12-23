@@ -74,3 +74,18 @@ done
 run
 [[ -e "$tmp/engine-called" ]]
 echo "Public artifact guard: 7 failures rejected; valid pair accepted."
+
+# A standalone-analyzer descriptor must not reach the engine without its
+# own executable and the matching Loader owner fragment.
+rm "$tmp/engine-called"
+for tag in "$MOCK_STABLE" "$MOCK_NIGHTLY"; do
+  printf '%s\n' '{"requires":{"example.cli":">=1.0.0","yog.script.analyzer":">=0.1.0"}}' >"$tmp/assets/$tag/yog-release.json"
+done
+if (unset YOG_NATIVE_ANALYZER YOG_NATIVE_LOADER_CATALOG; run); then
+  echo "Standalone release accepted without analyzer fixtures" >&2
+  exit 1
+fi
+[[ ! -e "$tmp/engine-called" ]]
+YOG_NATIVE_ANALYZER=/bin/true YOG_NATIVE_LOADER_CATALOG="$tmp/assets/$MOCK_STABLE/installer-catalog.toml" run
+[[ -e "$tmp/engine-called" ]]
+echo "Standalone acceptance guard: missing analyzer rejected; supplied executable/catalog accepted."

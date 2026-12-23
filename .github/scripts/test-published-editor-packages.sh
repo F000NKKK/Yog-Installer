@@ -48,4 +48,11 @@ jq -e '.requires | type == "object" and length > 0 and all(.[]; type == "string"
 [[ "$(dpkg-deb -f "$tmp/nightly/editor.deb" Version)" == "$nightly_version" ]]
 : "${YOG_NATIVE_CLI:?Set YOG_NATIVE_CLI to the actual published CLI executable}"
 [[ -x "$YOG_NATIVE_CLI" ]]
+export YOG_NATIVE_MANIFEST="$tmp/stable/yog-release.json"
+if jq -e '.requires | has("yog.script.analyzer")' "$YOG_NATIVE_MANIFEST" >/dev/null; then
+  : "${YOG_NATIVE_ANALYZER:?Set YOG_NATIVE_ANALYZER to the actual published analyzer executable}"
+  : "${YOG_NATIVE_LOADER_CATALOG:?Set YOG_NATIVE_LOADER_CATALOG to the matching Loader owner catalog}"
+  [[ -x "$YOG_NATIVE_ANALYZER" && -f "$YOG_NATIVE_LOADER_CATALOG" ]]
+  export YOG_NATIVE_IDLE_CATALOG="$tmp/stable/installer-catalog.toml"
+fi
 bash "$(dirname "$0")/test-native-packages.sh" "$tmp/stable/editor.deb" "$tmp/nightly/editor.deb"
