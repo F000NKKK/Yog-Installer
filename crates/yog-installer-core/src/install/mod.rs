@@ -550,6 +550,91 @@ mod version_tests {
     }
 
     #[test]
+    #[ignore = "requires two separately downloaded and SHA-256 verified JDK releases"]
+    fn real_jdk_releases_coexist_and_remove_independently() {
+        let downloads = PathBuf::from(
+            std::env::var_os("YOG_JDK_TEST_ARCHIVES").expect("verified archive directory"),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path().to_path_buf());
+        let cancel = Cancel::default();
+        let sink = |_: Event| {};
+        let ctx = Context {
+            home: &home,
+            cancel: &cancel,
+            sink: &sink,
+            cargo_bin: dir.path().to_path_buf(),
+        };
+        let source = Source::Adoptium { major: 21 };
+        let item = Item::Component {
+            id: "jdk-kit",
+            source: &source,
+            parallel_versions: true,
+        };
+        let run = |root: &Path, program: &str| {
+            let path = root
+                .join("bin")
+                .join(crate::machine::platform::exe(program));
+            let out = std::process::Command::new(path)
+                .arg("-version")
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        let mut installed = Vec::new();
+        for index in 0..2 {
+            let version =
+                std::fs::read_to_string(downloads.join(format!("{index}.version"))).unwrap();
+            let archive = downloads.join(format!("{index}.tar.gz"));
+            let checksum =
+                std::fs::read_to_string(downloads.join(format!("{index}.sha256"))).unwrap();
+            let expected = checksum.split_whitespace().next().unwrap();
+            use sha2::{Digest, Sha256};
+            let mut reader = std::fs::File::open(&archive).unwrap();
+            let mut hash = Sha256::new();
+            use std::io::Read;
+            let mut buffer = vec![0; 64 * 1024];
+            loop {
+                let read = reader.read(&mut buffer).unwrap();
+                if read == 0 {
+                    break;
+                }
+                hash.update(&buffer[..read]);
+            }
+            assert_eq!(crate::sources::http::hex(&hash.finalize()), expected);
+            let mut release = Release::bare(&version);
+            release.assets.push(Asset {
+                name: "jdk.tar.gz".into(),
+                url: String::new(),
+                size: std::fs::metadata(&archive).unwrap().len(),
+                sha256: Some(expected.into()),
+            });
+            let path = install(&item, &release, Some(&archive), None, &ctx).unwrap();
+            assert!(crate::machine::detect::jdk_receipt_matches(
+                &path,
+                21,
+                &version,
+                &crate::machine::detect::RealSystem
+            ));
+            run(&path, "java");
+            run(&path, "javac");
+            installed.push((version, path));
+        }
+        let [(first_version, first), (_, second)] = installed.as_slice() else {
+            panic!("two releases")
+        };
+        assert_ne!(first, second);
+        remove(&item, first_version, first, None, &ctx).unwrap();
+        assert!(!first.exists());
+        run(second, "java");
+        run(second, "javac");
+    }
+
+    #[test]
     fn jdk_archive_instances_are_validated_and_removed_independently() {
         let dir = tempfile::tempdir().unwrap();
         let home = Home::at(dir.path().to_path_buf());
