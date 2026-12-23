@@ -1,15 +1,15 @@
 # Changelog
 
-## [Unreleased — 2.0.0]
+## [2.0.0]
 
 - Repository-owned catalog fragments, localized display names and exact release compatibility descriptors.
 - Independent Stable and Nightly product identities; separate selectable development component versions and per-product ownership.
 - Version-specific archive, Cargo, JDK and Rustup backends; legacy receipts and verified external tools remain intact.
 - Exact APT upgrade candidates, scoped compatibility, coherent catalog snapshots, operation reservation and stale-preview protection.
 - Substrate Platform 0.7.0 UI.
-- Runtime profile integration and native end-to-end acceptance remain release gates; not a published 2.0 release.
+- Profile integration and native Linux Stable/Nightly package migration, including real CLI and LSP exchanges.
 
-[Release readiness checklist](docs/2.0-readiness.md).
+[Release notes](docs/releases/2.0.0.md).
 
 ## [1.8.1]
 
@@ -83,3 +83,5 @@ See the [GitHub release archive][releases] for previous releases and downloads.
 [1.6.0]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.6.0
 [1.5.0]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v1.5.0
 [releases]: https://github.com/F000NKKK/Yog-Installer/releases
+
+[2.0.0]: https://github.com/F000NKKK/Yog-Installer/releases/tag/v2.0.0

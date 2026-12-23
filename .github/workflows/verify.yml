@@ -70,3 +70,16 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: yog/Yog-Installer
         run: cargo test --locked -p yog-installer-core real_repository_fragments_form_a_valid_catalog -- --ignored
+
+      # Exact approved release pair; this is a release acceptance fixture, not
+      # the discovery policy or installed tool version selection.
+      - name: Install published Stable and Nightly editor packages
+        if: runner.os == 'Linux'
+        working-directory: yog/Yog-Installer
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cargo install --debug --locked --version 0.60.0 --root "$RUNNER_TEMP/yog-native-cli" yog-cli
+          YOG_NATIVE_CLI="$RUNNER_TEMP/yog-native-cli/bin/yog" bash .github/scripts/test-published-editor-packages.sh v2.9.0 nightly-20261223-092102 18b0cccb3ff36b01a6a7ca6f158606c85f4d1d83

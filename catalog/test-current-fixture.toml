@@ -1,7 +1,7 @@
-# Test-only snapshot of the owner's revision-15 composed catalog.
+# Test-only snapshot of the owner's revision-16 composed catalog.
 
 # Bumped with every change: an Installer takes the newest of its own and the channel's.
-revision = 15
+revision = 16
 
 # ── Yog Installer itself: updated before anything else ─────────────────────
 
