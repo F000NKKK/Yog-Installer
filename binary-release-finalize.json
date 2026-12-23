@@ -1,0 +1,14 @@
+{
+  "source_sha": "94ad8a53e2d1632df9da22b3e891365c13e33a2b",
+  "request_sha": "ed8f72af4d2a312ea2786b77cd8f516dae8834cb",
+  "release_run_id": 51357362395,
+  "verify_run_id": 51355667723,
+  "release_id": 494723292,
+  "tag": "v2.0.1",
+  "assets": [
+    {"name": "registry.toml", "size": 835, "digest": "sha256:e6fd19a4d924386ed6d54411bc19795cfd10518e56f2605bc31a867a9c8f9248"},
+    {"name": "Yog.Installer_2.0.1_amd64.AppImage", "size": 85711352, "digest": "sha256:7fb10100c5dc2e202f704525315ca2972ca7bb044f7551c0be280eda2781092b"},
+    {"name": "Yog.Installer_2.0.1_x64-setup.exe", "size": 5489581, "digest": "sha256:73514a971713d386727b56561928a43afeea0899b6bac140c4fde37db7c5bd72"},
+    {"name": "Yog.Installer_universal.app.tar.gz", "size": 14517788, "digest": "sha256:e09331885bee88ccf2349c9bc18ad72f17c15bddc2f6e8a9c01bcaf5b106ea29"}
+  ]
+}
