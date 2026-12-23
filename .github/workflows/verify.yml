@@ -129,7 +129,6 @@ jobs:
               rustup target add --toolchain 1.100.0 "$TARGET"
               test -d "$SDKROOT"
               zig version
-              cargo +1.100.0 zigbuild --version
               cargo +1.100.0 zigbuild --locked --workspace --all-targets --all-features --target "$TARGET"
             '
           binary="yog/Yog-Installer/target/$TARGET/debug/yog-installer"
