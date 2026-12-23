@@ -1,0 +1,25 @@
+# No platform runners or draft creation: only finalize a previously built release.
+name: Finalize existing Release
+on:
+  push:
+    branches: [master]
+    paths: [binary-release-finalize.json]
+permissions:
+  contents: read
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+jobs:
+  finalize:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Validate exact previous Release and publish its existing assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/finalize-release.sh

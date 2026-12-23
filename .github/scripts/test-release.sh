@@ -28,10 +28,10 @@ case "$*" in
     if [[ ${MOCK_MISSING_ASSET:-0} == 1 ]]; then
       printf '{"id":123,"tag_name":"v1.2.3","draft":true,"target_commitish":"%s","assets":[]}\n' "$MOCK_SHA"; exit 0
     fi
-    printf '{"id":123,"tag_name":"v1.2.3","draft":true,"target_commitish":"%s","assets":[{"name":"app_1.2.3_amd64.AppImage","state":"uploaded","size":1},{"name":"app_1.2.3_x64-setup.exe","state":"uploaded","size":1},{"name":"app_1.2.3_universal.app.tar.gz","state":"uploaded","size":1},{"name":"app_1.2.3_amd64.deb","state":"uploaded","size":1},{"name":"registry.toml","state":"uploaded","size":1}]}\n' "$MOCK_SHA" | jq --argjson size "${MOCK_SIZE:-1}" --argjson draft "$( [[ -e "$MOCK_PUBLISHED" ]] && echo false || echo true )" --arg wrong "${MOCK_WRONG_ASSET:-0}" '.assets[0].size=$size | .draft=$draft | if $wrong == "1" then .assets[0].name = "app_0.0.1_amd64.AppImage" else . end';;
-  'release edit v1.2.3 --draft=false') touch "$MOCK_PUBLISHED";;
+    printf '{"id":123,"tag_name":"v1.2.3","draft":true,"target_commitish":"%s","assets":[{"name":"app_1.2.3_amd64.AppImage","state":"uploaded","size":1,"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111"},{"name":"app_1.2.3_x64-setup.exe","state":"uploaded","size":1,"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111"},{"name":"app_universal.app.tar.gz","state":"uploaded","size":1,"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111"},{"name":"app_1.2.3_amd64.deb","state":"uploaded","size":1,"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111"},{"name":"registry.toml","state":"uploaded","size":1,"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111"}]}\n' "$MOCK_SHA" | jq --argjson size "${MOCK_SIZE:-1}" --argjson draft "$( [[ -e "$MOCK_PUBLISHED" ]] && echo false || echo true )" --arg wrong "${MOCK_WRONG_ASSET:-0}" --arg bad_digest "${MOCK_BAD_DIGEST:-0}" --arg wrong_mac "${MOCK_WRONG_MAC:-0}" --arg duplicate "${MOCK_DUPLICATE_ASSET:-0}" '.assets[0].size=$size | .draft=$draft | if $wrong == "1" then .assets[0].name = "app_0.0.1_amd64.AppImage" else . end | if $bad_digest == "1" then del(.assets[0].digest) else . end | if $wrong_mac == "1" then .assets[2].name = "app_1.2.3_universal.app.tar.gz" else . end | if $duplicate == "1" then .assets += [.assets[0]] else . end';;
+  'api --method PATCH '*'/releases/123 -F draft=false') touch "$MOCK_PUBLISHED";;
   'release view v1.2.3 --json isDraft,tagName,assets')
-    printf '{"isDraft":false,"tagName":"v1.2.3","assets":[{"name":"app_1.2.3_amd64.AppImage","state":"uploaded","size":1},{"name":"app_1.2.3_x64-setup.exe","state":"uploaded","size":1},{"name":"app_1.2.3_universal.app.tar.gz","state":"uploaded","size":1},{"name":"app_1.2.3_amd64.deb","state":"uploaded","size":1},{"name":"registry.toml","state":"uploaded","size":1}]}\n';;
+    printf '{"isDraft":false,"tagName":"v1.2.3","assets":[{"name":"app_1.2.3_amd64.AppImage","state":"uploaded","size":1,"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111"},{"name":"app_1.2.3_x64-setup.exe","state":"uploaded","size":1,"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111"},{"name":"app_universal.app.tar.gz","state":"uploaded","size":1,"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111"},{"name":"app_1.2.3_amd64.deb","state":"uploaded","size":1,"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111"},{"name":"registry.toml","state":"uploaded","size":1,"digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111"}]}\n';;
   *) printf 'Unexpected gh invocation: %s\n' "$*" >&2; exit 99;;
 esac
 MOCK
@@ -89,6 +89,10 @@ if MOCK_SIZE=0 bash "$scripts/publish-release.sh"; then echo 'empty package acce
 [[ ! -e "$MOCK_PUBLISHED" && -z "$(git ls-remote --tags origin)" ]]
 if MOCK_WRONG_ASSET=1 bash "$scripts/publish-release.sh"; then echo 'wrong-version package accepted' >&2; exit 1; fi
 [[ ! -e "$MOCK_PUBLISHED" && -z "$(git ls-remote --tags origin)" ]]
+for invalid in MOCK_BAD_DIGEST MOCK_WRONG_MAC MOCK_DUPLICATE_ASSET; do
+  if env "$invalid=1" bash "$scripts/publish-release.sh"; then echo "$invalid accepted" >&2; exit 1; fi
+  [[ ! -e "$MOCK_PUBLISHED" && -z "$(git ls-remote --tags origin)" ]]
+done
 bash "$scripts/publish-release.sh"
 [[ -e "$MOCK_PUBLISHED" ]]
 [[ "$(git ls-remote --tags origin refs/tags/v1.2.3 | cut -f1)" == "$MOCK_SHA" ]]
@@ -97,3 +101,5 @@ git push --quiet origin :refs/tags/v1.2.3
 git push --quiet origin "$request_sha:refs/tags/v1.2.3"
 if bash "$scripts/publish-release.sh"; then echo 'wrong tag accepted' >&2; exit 1; fi
 [[ "$(git ls-remote --tags origin refs/tags/v1.2.3 | cut -f1)" == "$request_sha" ]]
+
+python3 "$scripts/test-finalize-release.py"
