@@ -11,6 +11,7 @@ use substrate_lock::Locked;
 use tauri::{AppHandle, Emitter, State};
 use yog_installer_core::apt::{self, Upgrade};
 use yog_installer_core::catalog::{Group, Workload};
+use yog_installer_core::channel_state::ChannelSnapshot;
 use yog_installer_core::compat::Conflict;
 use yog_installer_core::detect::{RealSystem, cargo_bin};
 use yog_installer_core::engine::{self, Mode, Plan};
@@ -91,42 +92,45 @@ pub async fn snapshot(
     let state = Arc::clone(&state);
     let version = app.package_info().version.to_string();
     blocking(move || {
-        if refresh || state.latest().is_empty() {
+        if refresh || state.channel().latest.newest.is_empty() {
             state.refresh()?;
         }
-        let catalog = state.catalog();
-        let (latest, installed) = (state.latest(), state.installed()?);
-        let apt_releases = state.apt_releases.locked().clone();
-        let installer_update = selfupdate::newer(&latest, &version).map(|r| r.version.clone());
+        let channel = state.channel();
+        let catalog = &channel.catalog;
+        let latest = &channel.latest;
+        let installed = state.installed(catalog)?;
+        let installer_update =
+            selfupdate::newer(&latest.newest, &version).map(|r| r.version.clone());
         Ok(Snapshot {
             home: state.home()?.root().display().to_string(),
             cache: state.home()?.cache_dir().display().to_string(),
-            products: overview::products(&catalog, &installed, &latest, &RealSystem, &apt_releases),
-            components: overview::components(
-                &catalog,
+            products: overview::products(
+                catalog,
                 &installed,
-                &latest,
-                &state.parallel.locked(),
+                &latest.newest,
+                &RealSystem,
+                &latest.apt_releases,
             ),
+            components: overview::components(catalog, &installed, &latest.newest, &latest.parallel),
             product_workloads: catalog
                 .products
                 .iter()
                 .map(|p| (p.id.clone(), p.workloads.clone()))
                 .collect(),
-            groups: catalog.groups,
-            workloads: catalog.workloads,
+            groups: catalog.groups.clone(),
+            workloads: catalog.workloads.clone(),
             installer_update,
             pending: if state.running.locked().is_some() {
                 None
             } else {
                 pending::read(state.home()?)
             },
-            news: state.news.locked().clone(),
+            news: latest.news.clone(),
             problems: {
                 let notices = state.notices.locked().clone();
                 notices
                     .into_iter()
-                    .chain(state.problems.locked().iter().cloned())
+                    .chain(latest.problems.iter().cloned())
                     .collect()
             },
             version,
@@ -140,25 +144,34 @@ pub async fn snapshot(
 pub async fn selection_of(state: Shared<'_>, product: String) -> Result<Selection, String> {
     let state = Arc::clone(&state);
     blocking(move || {
+        let channel = state.channel();
         Ok(Ownership::read(state.home()?)?.selection(
-            &state.catalog(),
+            &channel.catalog,
             &product,
-            &state.installed()?,
+            &state.installed(&channel.catalog)?,
         ))
     })
     .await
 }
 
+/// A plan retains the catalog that resolved its releases and requirements.
+struct PreparedPlan {
+    channel: Arc<ChannelSnapshot>,
+    plan: Plan,
+}
+
 /// What installing `selection` for `product` takes.
-fn plan_of(state: &AppState, product: &str, selection: &Selection) -> Result<Plan, String> {
-    Planning {
-        catalog: &state.catalog(),
-        installed: &state.installed()?,
-        newest: &state.latest(),
-        parallel: &state.parallel.locked(),
+fn plan_of(state: &AppState, product: &str, selection: &Selection) -> Result<PreparedPlan, String> {
+    let channel = state.channel();
+    let plan = Planning {
+        catalog: &channel.catalog,
+        installed: &state.installed(&channel.catalog)?,
+        newest: &channel.latest.newest,
+        parallel: &channel.latest.parallel,
         ownership: &Ownership::read(state.home()?)?,
     }
-    .build(product, selection)
+    .build(product, selection)?;
+    Ok(PreparedPlan { channel, plan })
 }
 
 #[tauri::command]
@@ -169,17 +182,16 @@ pub async fn plan(
 ) -> Result<PlanView, String> {
     let state = Arc::clone(&state);
     blocking(move || {
-        let plan = plan_of(&state, &product, &selection)?;
-        let catalog = state.catalog();
-        let (conflicts, compatibility_error) =
-            match overview::conflicts(&catalog, &plan, &state.installed()?) {
-                Ok(conflicts) => (conflicts, None),
-                Err(error) => (plan.compiler_conflicts.clone(), Some(error)),
-            };
+        let PreparedPlan { channel, plan } = plan_of(&state, &product, &selection)?;
+        let catalog = &channel.catalog;
+        let (conflicts, compatibility_error) = match overview::conflicts(catalog, &plan, &[]) {
+            Ok(conflicts) => (conflicts, None),
+            Err(error) => (plan.compiler_conflicts.clone(), Some(error)),
+        };
         Ok(PlanView {
             selection_changed: plan.ownership.is_some(),
-            reasons: selection.reasons(&catalog),
-            download_bytes: plan.download_size(&catalog),
+            reasons: selection.reasons(catalog),
+            download_bytes: plan.download_size(catalog),
             conflicts,
             compatibility_error,
             changes: plan.changes,
@@ -193,14 +205,15 @@ fn run(
     app: AppHandle,
     state: Arc<AppState>,
     product: String,
-    plan: Plan,
+    prepared: PreparedPlan,
     mode: Mode,
     keep_downloads: bool,
     journal: Option<Pending>,
 ) -> Result<(), String> {
+    let PreparedPlan { channel, plan } = prepared;
     let home = state.home()?.clone();
     let cancel = state.start()?;
-    if let Err(error) = engine::validate_plan(&state.catalog(), &plan, &home).and_then(|()| {
+    if let Err(error) = engine::validate_plan(&channel.catalog, &plan, &home).and_then(|()| {
         journal
             .as_ref()
             .map_or(Ok(()), |pending| pending::write(&home, pending))
@@ -226,7 +239,7 @@ fn run(
         };
         // The outcome reaches the window as the `finished` event; the journal
         // stays for a failure (to go on with), not for a success or a cancel.
-        let outcome = engine::apply(&state.catalog(), &plan, mode, keep_downloads, &ctx);
+        let outcome = engine::apply(&channel.catalog, &plan, mode, keep_downloads, &ctx);
         if journal.is_some() && outcome.as_ref().map_or_else(|e| e == CANCELLED, |_| true) {
             pending::clear(&home);
         }
@@ -299,8 +312,9 @@ pub fn forget_pending(state: Shared<'_>) -> Result<(), String> {
 pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Result<(), String> {
     let state = Arc::clone(&state);
     blocking(move || {
-        let catalog = state.catalog();
-        let installed = state.installed()?;
+        let channel = state.channel();
+        let catalog = &channel.catalog;
+        let installed = state.installed(catalog)?;
         let version = installed
             .iter()
             .find(|f| f.id == product && f.managed)
@@ -318,9 +332,9 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
             id: product.clone(),
             version,
         }];
-        let selection = Ownership::read(state.home()?)?.selection(&catalog, &product, &installed);
+        let selection = Ownership::read(state.home()?)?.selection(catalog, &product, &installed);
         let versions =
-            overview::scope_versions(&catalog, &product, &selection, &installed, &changes);
+            overview::scope_versions(catalog, &product, &selection, &installed, &changes);
         let mut plan = Plan {
             changes,
             releases: [((product.clone(), release.version.clone()), release)].into(),
@@ -333,10 +347,18 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
         overview::bind_profile(
             &mut plan,
             versions,
-            &state.latest(),
-            &state.parallel.locked(),
+            &channel.latest.newest,
+            &channel.latest.parallel,
         );
-        run(app, state, product, plan, Mode::default(), false, None)
+        run(
+            app,
+            state,
+            product,
+            PreparedPlan { channel, plan },
+            Mode::default(),
+            false,
+            None,
+        )
     })
     .await
 }
@@ -346,7 +368,8 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
 pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Result<(), String> {
     let state = Arc::clone(&state);
     blocking(move || {
-        let installed = state.installed()?;
+        let channel = state.channel();
+        let installed = state.installed(&channel.catalog)?;
         let found = installed
             .iter()
             .find(|f| f.id == product && f.managed)
@@ -364,14 +387,17 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
             app,
             state,
             product,
-            Plan {
-                changes,
-                releases: Default::default(),
-                rust_toolchains: Default::default(),
-                compiler_conflicts: Vec::new(),
-                profile_versions: None,
-                compatibility_releases: BTreeMap::new(),
-                ownership: Some(ownership),
+            PreparedPlan {
+                channel,
+                plan: Plan {
+                    changes,
+                    releases: Default::default(),
+                    rust_toolchains: Default::default(),
+                    compiler_conflicts: Vec::new(),
+                    profile_versions: None,
+                    compatibility_releases: BTreeMap::new(),
+                    ownership: Some(ownership),
+                },
             },
             Mode::default(),
             false,
@@ -412,41 +438,36 @@ fn upgrade_apt(
     expected: &Upgrade,
     cancel: &yog_installer_core::progress::Cancel,
 ) -> Result<(), String> {
-    let catalog = state.catalog();
+    let channel = state.channel();
+    let catalog = &channel.catalog;
     let product = catalog
         .product(product_id)
         .ok_or("Product is not in the catalog.")?;
     let package =
         apt::installed(product, &RealSystem).ok_or("The product is not installed through APT.")?;
-    let release = state.apt_releases.locked().get(product_id).cloned();
+    let release = channel.latest.apt_releases.get(product_id);
     expected.verify(apt::available(
         product,
         &package.version,
-        release.as_ref(),
+        release,
         &RealSystem,
     ))?;
-    let mut newest = state.latest();
-    if let Some(release) = release.as_ref().filter(|r| r.version == expected.version()) {
+    let mut newest = channel.latest.newest.clone();
+    if let Some(release) = release.filter(|r| r.version == expected.version()) {
         newest.insert(product_id.into(), release.clone());
     }
-    let installed = state.installed()?;
+    let installed = state.installed(catalog)?;
     let home = state.home()?;
     let plan = Planning {
-        catalog: &catalog,
+        catalog,
         installed: &installed,
         newest: &newest,
-        parallel: &state.parallel.locked(),
+        parallel: &channel.latest.parallel,
         ownership: &Ownership::read(home)?,
     }
     .apt_upgrade(product_id, &package.version, expected.version());
-    engine::validate_plan(&catalog, &plan, home)?;
-    apt::upgrade(
-        product,
-        release.as_ref(),
-        expected,
-        &package.version,
-        cancel,
-    )
+    engine::validate_plan(catalog, &plan, home)?;
+    apt::upgrade(product, release, expected, &package.version, cancel)
 }
 
 #[tauri::command]
@@ -467,7 +488,8 @@ pub fn pause(state: Shared<'_>, paused: bool) {
 /// Starts an installed product.
 #[tauri::command]
 pub fn launch(state: Shared<'_>, product: String) -> Result<(), String> {
-    let installed = state.installed()?;
+    let channel = state.channel();
+    let installed = state.installed(&channel.catalog)?;
     let program = installed
         .iter()
         .find(|f| f.id == product)
@@ -487,9 +509,9 @@ pub async fn self_update(app: AppHandle, state: Shared<'_>) -> Result<(), String
     let state = Arc::clone(&state);
     let version = app.package_info().version.to_string();
     blocking(move || {
-        let catalog = state.catalog();
-        let latest = state.latest();
-        let release = selfupdate::newer(&latest, &version)
+        let channel = state.channel();
+        let catalog = &channel.catalog;
+        let release = selfupdate::newer(&channel.latest.newest, &version)
             .ok_or("the Installer is up to date")?
             .clone();
         let cancel = state.start()?;
@@ -497,7 +519,7 @@ pub async fn self_update(app: AppHandle, state: Shared<'_>) -> Result<(), String
             let _ = app.emit(events::SELF_UPDATE, Downloaded { done, total });
         };
         let then = state.home().and_then(|home| {
-            selfupdate::apply(&catalog, &release, &home.cache_dir(), &cancel, &progress)
+            selfupdate::apply(catalog, &release, &home.cache_dir(), &cancel, &progress)
         });
         state.finish();
         match then? {

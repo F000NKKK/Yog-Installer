@@ -5134,6 +5134,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "substrate-data",
+ "substrate-lock",
  "substrate-process",
  "tar",
  "tempfile",

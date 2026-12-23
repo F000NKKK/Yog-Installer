@@ -4,6 +4,7 @@
 mod adoptium;
 pub mod catalog;
 pub mod channel;
+pub mod channel_state;
 pub mod download;
 pub mod http;
 pub mod latest;

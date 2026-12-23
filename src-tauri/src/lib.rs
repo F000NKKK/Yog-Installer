@@ -24,7 +24,8 @@ fn place_self(app: &tauri::App) {
         return;
     }
     let state = app.state::<Arc<state::AppState>>();
-    let catalog = state.catalog();
+    let channel = state.channel();
+    let catalog = &channel.catalog;
     let Some(installer) = &catalog.installer else {
         return;
     };
@@ -39,7 +40,7 @@ fn place_self(app: &tauri::App) {
         },
         Ok(Placed::Here) => {}
         Err(e) => state
-            .problems
+            .notices
             .locked()
             .push(format!("Yog Installer couldn't install itself: {e}")),
     }
