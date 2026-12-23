@@ -173,6 +173,7 @@ export const ru = {
   "{component} {version} has invalid Rust version metadata: {minimum}.": "{component} {version}: некорректные данные о версии Rust: {minimum}.",
   "Could not read release compatibility metadata: {details}": "Не удалось прочитать данные совместимости выпуска: {details}",
   "{component} {version} needs {needs} {requirement} — selected {found}.": "{component} {version} требует {needs} {requirement} — выбрано {found}.",
+  "Release compatibility metadata has no repository origin.": "Для метаданных совместимости выпуска не указан репозиторий.",
   "Component versions": "Версии компонента",
   "Invalid Cargo component source.": "Некорректный источник компонента Cargo.",
   "The installed Cargo version could not be verified.": "Не удалось подтвердить установленную версию Cargo-компонента.",

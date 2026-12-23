@@ -136,11 +136,20 @@ pub(crate) fn verified_asset(repo: &str, asset: &Asset) -> Result<String, String
         ));
     }
     let text = read_manifest(&asset.url)?;
+    verify_asset_text(asset, &text)?;
+    Ok(text)
+}
+
+fn verify_asset_text(asset: &Asset, text: &str) -> Result<(), String> {
     let digest = super::http::hex(&Sha256::digest(text.as_bytes()));
-    if asset.sha256.as_deref() != Some(digest.as_str()) {
+    if !asset
+        .sha256
+        .as_deref()
+        .is_some_and(|expected| expected.eq_ignore_ascii_case(&digest))
+    {
         return Err(format!("catalog: digest mismatch: {}", asset.name));
     }
-    Ok(text)
+    Ok(())
 }
 
 impl Registry {
@@ -242,6 +251,21 @@ workloads = ["custom-workload"]
 program = "tool"
 source = { kind = "crate", name = "tool" }
 "#;
+    #[test]
+    fn verified_metadata_must_match_published_digest() {
+        let text = r#"{"requires":{}}"#;
+        let mut asset = Asset {
+            name: "yog-release.json".into(),
+            url: "https://github.com/owner/repo/releases/download/v1/yog-release.json".into(),
+            size: text.len() as u64,
+            sha256: Some(super::super::http::hex(&Sha256::digest(text.as_bytes()))),
+        };
+        assert!(verify_asset_text(&asset, text).is_ok());
+        assert!(verify_asset_text(&asset, "{}").is_err());
+        asset.sha256 = None;
+        assert!(verify_asset_text(&asset, text).is_err());
+    }
+
     #[test]
     fn owner_localized_text_survives_composition_cache_and_views() {
         let mut fragments = [PRODUCT, GROUP].into_iter();

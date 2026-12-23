@@ -166,6 +166,7 @@ export const zh = {
   "{component} {version} has invalid Rust version metadata: {minimum}.": "{component} {version} 的 Rust 版本元数据无效：{minimum}。",
   "Could not read release compatibility metadata: {details}": "无法读取发行版兼容性元数据：{details}",
   "{component} {version} needs {needs} {requirement} — selected {found}.": "{component} {version} 需要 {needs} {requirement} — 已选择 {found}。",
+  "Release compatibility metadata has no repository origin.": "发行版兼容性元数据未声明仓库来源。",
   "Component versions": "组件版本",
   "Invalid Cargo component source.": "无效的 Cargo 组件来源。",
   "The installed Cargo version could not be verified.": "无法验证已安装的 Cargo 组件版本。",

@@ -4,7 +4,7 @@
 use crate::install;
 use crate::machine::apt;
 use crate::machine::detect::{Found, System};
-use crate::plans::compat::{Conflict, Needs, RELEASE_MANIFEST};
+use crate::plans::compat::{Conflict, RELEASE_MANIFEST, ReleaseManifest};
 use crate::plans::selection::Change;
 use crate::sources::catalog::{Catalog, LocalizedTexts};
 use crate::sources::releases::Release;
@@ -202,8 +202,10 @@ pub fn conflicts(
     plan: &crate::plans::engine::Plan,
     installed: &[Found],
 ) -> Result<Vec<Conflict>, String> {
-    conflicts_with(catalog, plan, installed, |asset| {
-        crate::sources::http::get_json(&asset.url)
+    conflicts_with(catalog, plan, installed, |repo, asset| {
+        let text = crate::sources::registry::verified_asset(repo, asset)
+            .map_err(|e| format!("Could not read release compatibility metadata: {e}"))?;
+        serde_json::from_str(&text)
             .map_err(|e| format!("Could not read release compatibility metadata: {e}"))
     })
 }
@@ -212,7 +214,7 @@ fn conflicts_with(
     catalog: &Catalog,
     plan: &crate::plans::engine::Plan,
     installed: &[Found],
-    mut read: impl FnMut(&crate::sources::releases::Asset) -> Result<Needs, String>,
+    mut read: impl FnMut(&str, &crate::sources::releases::Asset) -> Result<ReleaseManifest, String>,
 ) -> Result<Vec<Conflict>, String> {
     let legacy;
     let (versions, releases) = if let Some(versions) = &plan.profile_versions {
@@ -223,13 +225,23 @@ fn conflicts_with(
     };
     let mut chosen = Vec::new();
     for ((id, _), release) in releases {
-        if crate::plans::engine::item(catalog, id).is_none()
-            || versions.get(id) != Some(&release.version)
-        {
+        let Some(item) = crate::plans::engine::item(catalog, id) else {
+            continue;
+        };
+        if versions.get(id) != Some(&release.version) {
             continue;
         }
         if let Some(manifest) = release.asset(RELEASE_MANIFEST) {
-            chosen.push((id.clone(), release.version.clone(), read(manifest)?));
+            let (crate::sources::catalog::Source::Github { repo, .. }
+            | crate::sources::catalog::Source::Git { repo }) = item.source()
+            else {
+                return Err("Release compatibility metadata has no repository origin.".into());
+            };
+            chosen.push((
+                id.clone(),
+                release.version.clone(),
+                read(repo, manifest)?.needs(id),
+            ));
         }
     }
     let mut conflicts = plan.compiler_conflicts.clone();
@@ -464,13 +476,15 @@ mod tests {
         assert_eq!(versions["yog.sdk.loader"], "0.7.0");
         assert!(!versions.contains_key("yog.idle.nightly"));
         assert!(!versions.contains_key("yog.cli")); // not selected, even though installed
-        let needs = Needs {
+        let needs = ReleaseManifest {
             requires: [("yog.sdk.loader".into(), ">=0.8.0".into())].into(),
+            ..Default::default()
         };
-        let conflicts = conflicts_with(&catalog, &plan, &installed, |_| Ok(needs.clone())).unwrap();
+        let conflicts =
+            conflicts_with(&catalog, &plan, &installed, |_, _| Ok(needs.clone())).unwrap();
         assert_eq!(conflicts.len(), 1);
         assert_eq!(conflicts[0].found.as_deref(), Some("0.7.0"));
-        let err = conflicts_with(&catalog, &plan, &installed, |_| {
+        let err = conflicts_with(&catalog, &plan, &installed, |_, _| {
             Err("invalid metadata".into())
         })
         .unwrap_err();
@@ -500,7 +514,7 @@ mod tests {
         );
         let updated = planning.build("yog.idle", &old).unwrap();
         assert!(
-            conflicts_with(&catalog, &updated, &installed, |_| Ok(needs.clone()))
+            conflicts_with(&catalog, &updated, &installed, |_, _| Ok(needs.clone()))
                 .unwrap()
                 .is_empty()
         );

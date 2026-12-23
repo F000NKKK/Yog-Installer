@@ -14,9 +14,40 @@ pub const RELEASE_MANIFEST: &str = "yog-release.json";
 
 /// A release's needs: component id → version requirement (semver: `>=0.47.0, <0.48`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Needs {
     #[serde(default)]
     pub requires: BTreeMap<String, String>,
+}
+
+/// A release repository may publish several independently selectable components.
+/// Requirements common to every entry and entry-specific requirements are distinct.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReleaseManifest {
+    #[serde(default)]
+    pub requires: BTreeMap<String, String>,
+    #[serde(default)]
+    pub components: BTreeMap<String, Needs>,
+}
+
+impl ReleaseManifest {
+    /// Entry requirements refine common requirements; both must hold.
+    pub fn needs(&self, id: &str) -> Needs {
+        let mut requires = self.requires.clone();
+        if let Some(entry) = self.components.get(id) {
+            for (dependency, requirement) in &entry.requires {
+                requires
+                    .entry(dependency.clone())
+                    .and_modify(|common| {
+                        common.push_str(", ");
+                        common.push_str(requirement);
+                    })
+                    .or_insert_with(|| requirement.clone());
+            }
+        }
+        Needs { requires }
+    }
 }
 
 /// A need that isn't met.
@@ -59,6 +90,50 @@ pub fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_repository_can_describe_distinct_release_components() {
+        let manifest: ReleaseManifest = serde_json::from_str(
+            r#"{
+            "requires": {"compiler": ">=1.90.0"},
+            "components": {"kit": {"requires": {"compiler": "<1.100.0"}}}
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            manifest.needs("kit").requires["compiler"],
+            ">=1.90.0, <1.100.0"
+        );
+        assert_eq!(manifest.needs("symbols").requires["compiler"], ">=1.90.0");
+        let only_kit: ReleaseManifest =
+            serde_json::from_str(r#"{"components":{"kit":{"requires":{"compiler":">=1.99.0"}}}}"#)
+                .unwrap();
+        assert!(only_kit.needs("symbols").requires.is_empty());
+    }
+
+    #[test]
+    #[ignore = "requires generated descriptors from the owner repositories"]
+    fn generated_owner_descriptors_are_consumed() {
+        let directory = std::path::PathBuf::from(std::env::var("YOG_RELEASE_FIXTURES").unwrap());
+        let read = |file: &str| {
+            serde_json::from_slice::<ReleaseManifest>(&std::fs::read(directory.join(file)).unwrap())
+                .unwrap()
+        };
+        let editor = read("idle-yog-release.json");
+        assert_eq!(
+            editor.needs("yog.idle").requires,
+            editor.needs("yog.idle.nightly").requires
+        );
+        assert!(editor.needs("yog.idle").requires.contains_key("yog.cli"));
+        let loader = read("loader-yog-release.json");
+        assert!(
+            loader
+                .needs("yog.sdk.loader")
+                .requires
+                .contains_key("rust.toolchain")
+        );
+        assert!(loader.needs("yog.symbols.runtime").requires.is_empty());
+    }
 
     #[test]
     fn unmet_needs_are_conflicts() {

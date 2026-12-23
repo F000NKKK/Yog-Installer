@@ -128,6 +128,11 @@ release, checks the active versions bound to the selected product (including ret
 versions), and reports conflicts before installing anything. A second channel's
 newer SDK or CLI cannot satisfy another profile's requirements. Declared metadata
 that cannot be read blocks the operation rather than silently bypassing validation.
+Release descriptors use the owning repository's HTTPS release asset and its
+published SHA-256 digest. A release shared by multiple components can add a
+`components` map of entry-specific requirements; common and entry-specific
+constraints are conjunctive. For example, an SDK may require Rust while the
+same release's debug symbols do not.
 
 ## Engine (`yog-installer-core`)
 
