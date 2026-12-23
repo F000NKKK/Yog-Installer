@@ -195,34 +195,53 @@ fn version_views(
     out
 }
 
-/// What the plan's releases need of each other that the outcome won't have:
-/// each release's `yog-release.json`, against the versions there'll be.
+/// What the bound releases require of the selected product's runtime profile.
+/// Published metadata that cannot be read is not permission to proceed.
 pub fn conflicts(
     catalog: &Catalog,
     plan: &crate::plans::engine::Plan,
     installed: &[Found],
-) -> Vec<Conflict> {
-    let versions = effective_versions(installed, &plan.changes);
-    let chosen: Vec<(String, String, Needs)> = plan
-        .releases
-        .iter()
-        .filter(|((id, _), _)| {
-            crate::plans::engine::item(catalog, id).is_some() && versions.contains_key(id)
-        })
-        .filter_map(|((id, _), r)| {
-            let manifest = r.asset(RELEASE_MANIFEST)?;
-            let needs: Needs = crate::sources::http::get_json(&manifest.url).ok()?;
-            Some((id.clone(), r.version.clone(), needs))
-        })
-        .collect();
-    let mut conflicts = plan.compiler_conflicts.clone();
-    conflicts.extend(crate::plans::compat::check(&chosen, &versions));
-    conflicts
+) -> Result<Vec<Conflict>, String> {
+    conflicts_with(catalog, plan, installed, |asset| {
+        crate::sources::http::get_json(&asset.url)
+            .map_err(|e| format!("Could not read release compatibility metadata: {e}"))
+    })
 }
 
-/// The newest version remaining after the actual version-scoped changes.
-/// Earlier receipts must neither shadow newer ones nor vanish when one is removed.
-fn effective_versions(installed: &[Found], changes: &[Change]) -> BTreeMap<String, String> {
+fn conflicts_with(
+    catalog: &Catalog,
+    plan: &crate::plans::engine::Plan,
+    installed: &[Found],
+    mut read: impl FnMut(&crate::sources::releases::Asset) -> Result<Needs, String>,
+) -> Result<Vec<Conflict>, String> {
+    let legacy;
+    let (versions, releases) = if let Some(versions) = &plan.profile_versions {
+        (versions, &plan.compatibility_releases)
+    } else {
+        legacy = effective_versions(installed, &plan.changes);
+        (&legacy, &plan.releases)
+    };
+    let mut chosen = Vec::new();
+    for ((id, _), release) in releases {
+        if crate::plans::engine::item(catalog, id).is_none()
+            || versions.get(id) != Some(&release.version)
+        {
+            continue;
+        }
+        if let Some(manifest) = release.asset(RELEASE_MANIFEST) {
+            chosen.push((id.clone(), release.version.clone(), read(manifest)?));
+        }
+    }
+    let mut conflicts = plan.compiler_conflicts.clone();
+    conflicts.extend(crate::plans::compat::check(&chosen, versions));
+    Ok(conflicts)
+}
+
+/// Predict physical instances after the actual version-scoped changes.
+fn effective_instances(
+    installed: &[Found],
+    changes: &[Change],
+) -> BTreeMap<String, std::collections::BTreeSet<String>> {
     let mut instances: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
     for found in installed {
         instances
@@ -251,6 +270,12 @@ fn effective_versions(installed: &[Found], changes: &[Change]) -> BTreeMap<Strin
         }
     }
     instances
+}
+
+fn newest_instances(
+    instances: BTreeMap<String, std::collections::BTreeSet<String>>,
+) -> BTreeMap<String, String> {
+    instances
         .into_iter()
         .filter_map(|(id, versions)| {
             versions
@@ -259,6 +284,58 @@ fn effective_versions(installed: &[Found], changes: &[Change]) -> BTreeMap<Strin
                 .map(|version| (id, version))
         })
         .collect()
+}
+
+/// Legacy callers without a product profile use the actual global inventory.
+fn effective_versions(installed: &[Found], changes: &[Change]) -> BTreeMap<String, String> {
+    newest_instances(effective_instances(installed, changes))
+}
+
+/// Attach known metadata for the exact active version of every scoped entry.
+pub fn bind_profile(
+    plan: &mut crate::plans::engine::Plan,
+    versions: BTreeMap<String, String>,
+    newest: &BTreeMap<String, Release>,
+    available: &BTreeMap<String, Vec<Release>>,
+) {
+    for (id, version) in &versions {
+        let key = (id.clone(), version.clone());
+        let release = plan
+            .releases
+            .get(&key)
+            .or_else(|| newest.get(id).filter(|r| r.version == *version))
+            .or_else(|| {
+                available
+                    .get(id)
+                    .and_then(|list| list.iter().find(|r| r.version == *version))
+            });
+        if let Some(release) = release {
+            plan.compatibility_releases.insert(key, release.clone());
+        }
+    }
+    plan.profile_versions = Some(versions);
+}
+
+/// Resolve the same selected newest instance that the runtime profile will use.
+pub fn scope_versions(
+    catalog: &Catalog,
+    product: &str,
+    selection: &crate::plans::selection::Selection,
+    installed: &[Found],
+    changes: &[Change],
+) -> BTreeMap<String, String> {
+    let wanted = selection.components(catalog);
+    let mut instances = effective_instances(installed, changes);
+    instances.retain(|id, versions| {
+        if id != product && !wanted.contains(id) {
+            return false;
+        }
+        if let Some(pins) = selection.versions.get(id) {
+            versions.retain(|v| pins.contains(v));
+        }
+        !versions.is_empty()
+    });
+    newest_instances(instances)
 }
 
 #[cfg(test)]
@@ -313,6 +390,119 @@ mod tests {
                 .get("sdk")
                 .map(String::as_str),
             Some("1.0.0")
+        );
+    }
+
+    #[test]
+    fn compatibility_follows_the_selected_runtime_not_another_channels_installation() {
+        use crate::plans::ownership::{Ownership, OwnershipChange};
+        use crate::plans::selection::Selection;
+        use crate::plans::versioned::Planning;
+        use crate::sources::releases::Asset;
+        let catalog = Catalog::test_catalog();
+        let found = |id: &str, version: &str| Found {
+            id: id.into(),
+            version: version.into(),
+            path: None,
+            managed: true,
+        };
+        let installed = [
+            Found {
+                managed: false,
+                ..found("yog.idle", "2.8.0")
+            },
+            found("yog.idle.nightly", "nightly-20261223-000000"),
+            found("yog.sdk.loader", "0.7.0"),
+            found("yog.sdk.loader", "0.8.0"),
+            found("rust.toolchain", "1.100.0"),
+            found("yog.cli", "0.59.0"),
+        ];
+        let mut editor = Release::bare("2.8.0");
+        editor.assets.push(Asset {
+            name: RELEASE_MANIFEST.into(),
+            url: "offline://manifest".into(),
+            size: 0,
+            sha256: None,
+        });
+        let newest = [("yog.idle".into(), Release::bare("2.9.0"))].into();
+        let parallel = [
+            ("yog.idle".into(), vec![editor]),
+            (
+                "yog.sdk.loader".into(),
+                vec![Release::bare("0.7.0"), Release::bare("0.8.0")],
+            ),
+        ]
+        .into();
+        let mut old = Selection {
+            checked: ["yog.sdk.loader".into()].into(),
+            versions: [("yog.sdk.loader".into(), ["0.7.0".into()].into())].into(),
+            ..Default::default()
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let home = yog_home::Home::at(temp.path().join("home"));
+        Ownership::commit(
+            &home,
+            &OwnershipChange {
+                product: "yog.idle".into(),
+                selection: Some(old.clone()),
+                external: Vec::new(),
+            },
+        )
+        .unwrap();
+        let ownership = Ownership::read(&home).unwrap();
+        let planning = Planning {
+            catalog: &catalog,
+            installed: &installed,
+            newest: &newest,
+            parallel: &parallel,
+            ownership: &ownership,
+        };
+        let plan = planning.build("yog.idle", &old).unwrap();
+        assert!(plan.ownership.is_none()); // even a selection with unchanged receipt must be checked
+        assert!(plan.changes.is_empty());
+        let versions = plan.profile_versions.as_ref().unwrap();
+        assert_eq!(versions["yog.sdk.loader"], "0.7.0");
+        assert!(!versions.contains_key("yog.idle.nightly"));
+        assert!(!versions.contains_key("yog.cli")); // not selected, even though installed
+        let needs = Needs {
+            requires: [("yog.sdk.loader".into(), ">=0.8.0".into())].into(),
+        };
+        let conflicts = conflicts_with(&catalog, &plan, &installed, |_| Ok(needs.clone())).unwrap();
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0].found.as_deref(), Some("0.7.0"));
+        let err = conflicts_with(&catalog, &plan, &installed, |_| {
+            Err("invalid metadata".into())
+        })
+        .unwrap_err();
+        assert_eq!(err, "invalid metadata");
+        let ctx = crate::install::Context {
+            home: &home,
+            cancel: &crate::plans::progress::Cancel::default(),
+            sink: &|_: crate::plans::progress::Event| {},
+            cargo_bin: temp.path().join("bin"),
+        };
+        // A direct apply cannot silently ignore the unreadable manifest.
+        assert!(
+            crate::plans::engine::apply(
+                &catalog,
+                &plan,
+                crate::plans::engine::Mode::default(),
+                false,
+                &ctx
+            )
+            .is_err()
+        );
+        assert_eq!(Ownership::read(&home).unwrap(), ownership);
+        assert!(!home.components_file().exists());
+        old.versions.insert(
+            "yog.sdk.loader".into(),
+            ["0.7.0".into(), "0.8.0".into()].into(),
+        );
+        let updated = planning.build("yog.idle", &old).unwrap();
+        assert!(
+            conflicts_with(&catalog, &updated, &installed, |_| Ok(needs.clone()))
+                .unwrap()
+                .is_empty()
         );
     }
 

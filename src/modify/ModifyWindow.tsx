@@ -46,7 +46,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
   const workloads = snapshot.workloads.filter((w) => ids.includes(w.id));
   const chosen = workloads.filter((w) => selection?.workloads.includes(w.id));
   const nothingToDo = plan !== null && plan.changes.length === 0 && !plan.selectionChanged;
-  const blocked = !selection || !plan || plan.conflicts.length > 0;
+  const blocked = !selection || !plan || plan.conflicts.length > 0 || !!plan.compatibilityError;
 
   // Escape leaves, as the close button does.
   useEffect(() => {
@@ -82,6 +82,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
       <div className="yi-modify-body">
         <main className="yi-modify-page">
           {error != null && <p className="yi-op-error">{installerError(error)}</p>}
+          {plan?.compatibilityError && <p className="yi-op-error">{installerError(plan.compatibilityError)}</p>}
           {selection && page === "workloads" && <WorkloadsTab workloads={workloads} chosen={selection.workloads} onToggle={toggleWorkload} />}
           {selection && page === "components" && <ComponentsTab components={snapshot.components} groups={snapshot.groups} reasons={reasons} onSet={setComponent} versions={selection.versions ?? {}} onSetVersion={setVersion} />}
           {page === "languages" && <LanguagePacksTab />}

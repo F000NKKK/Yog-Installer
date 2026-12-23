@@ -130,6 +130,7 @@ export interface PlanView {
   reasons: Record<string, Why>;
   downloadBytes: number;
   conflicts: Conflict[];
+  compatibilityError?: string | null;
 }
 
 /** `engine::Mode`. */

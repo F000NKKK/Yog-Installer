@@ -63,6 +63,7 @@ pub struct PlanView {
     reasons: BTreeMap<String, Why>,
     download_bytes: u64,
     conflicts: Vec<Conflict>,
+    compatibility_error: Option<String>,
 }
 
 /// An operation's progress, for the product it's about.
@@ -169,11 +170,17 @@ pub async fn plan(
     blocking(move || {
         let plan = plan_of(&state, &product, &selection)?;
         let catalog = state.catalog();
+        let (conflicts, compatibility_error) =
+            match overview::conflicts(&catalog, &plan, &state.installed()?) {
+                Ok(conflicts) => (conflicts, None),
+                Err(error) => (plan.compiler_conflicts.clone(), Some(error)),
+            };
         Ok(PlanView {
             selection_changed: plan.ownership.is_some(),
             reasons: selection.reasons(&catalog),
             download_bytes: plan.download_size(&catalog),
-            conflicts: overview::conflicts(&catalog, &plan, &state.installed()?),
+            conflicts,
+            compatibility_error,
             changes: plan.changes,
         })
     })
@@ -192,8 +199,13 @@ fn run(
 ) -> Result<(), String> {
     let home = state.home()?.clone();
     let cancel = state.start()?;
-    if let Some(pending) = &journal {
-        pending::write(&home, pending)?;
+    if let Err(error) = engine::validate_plan(&state.catalog(), &plan, &home).and_then(|()| {
+        journal
+            .as_ref()
+            .map_or(Ok(()), |pending| pending::write(&home, pending))
+    }) {
+        state.finish();
+        return Err(error);
     }
     std::thread::spawn(move || {
         let sink = |event: Event| {
@@ -305,21 +317,25 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
             id: product.clone(),
             version,
         }];
-        run(
-            app,
-            state,
-            product.clone(),
-            Plan {
-                changes,
-                releases: [((product, release.version.clone()), release)].into(),
-                rust_toolchains: Default::default(),
-                compiler_conflicts: Vec::new(),
-                ownership: None,
-            },
-            Mode::default(),
-            false,
-            None,
-        )
+        let selection = Ownership::read(state.home()?)?.selection(&catalog, &product, &installed);
+        let versions =
+            overview::scope_versions(&catalog, &product, &selection, &installed, &changes);
+        let mut plan = Plan {
+            changes,
+            releases: [((product.clone(), release.version.clone()), release)].into(),
+            rust_toolchains: Default::default(),
+            compiler_conflicts: Vec::new(),
+            profile_versions: None,
+            compatibility_releases: BTreeMap::new(),
+            ownership: None,
+        };
+        overview::bind_profile(
+            &mut plan,
+            versions,
+            &state.latest(),
+            &state.parallel.locked(),
+        );
+        run(app, state, product, plan, Mode::default(), false, None)
     })
     .await
 }
@@ -352,6 +368,8 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
                 releases: Default::default(),
                 rust_toolchains: Default::default(),
                 compiler_conflicts: Vec::new(),
+                profile_versions: None,
+                compatibility_releases: BTreeMap::new(),
                 ownership: Some(ownership),
             },
             Mode::default(),

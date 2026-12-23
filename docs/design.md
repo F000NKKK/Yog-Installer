@@ -115,16 +115,19 @@ The shipped Rust entries remain single-version until profile consumers are
 integrated and native toolchain operations are verified.
 Cargo parallel policy is not enabled for shipped tool entries until product
 launch and build selection use these private roots. Development-component version
-selection, instance storage and launchers, migration, shared-component
-ownership, and channel-specific packaging and publication still need
-implementation and end-to-end verification before 2.0.0.
+selection, instance storage, migration, shared ownership and separate channel
+packaging have implementation and regression coverage. The 2.0.0 release still
+requires integrated profile consumers, native release CI and end-to-end
+installation and launch validation.
 
 ## Compatibility
 
 A release may carry `yog-release.json`: what it needs of the others
 (`{"requires": {"yog.cli": ">=0.47.0"}}`). The Installer reads it with the
-release, checks a selection against what's installed or chosen, and says
-what doesn't fit before installing anything.
+release, checks the active versions bound to the selected product (including retained
+versions), and reports conflicts before installing anything. A second channel's
+newer SDK or CLI cannot satisfy another profile's requirements. Declared metadata
+that cannot be read blocks the operation rather than silently bypassing validation.
 
 ## Engine (`yog-installer-core`)
 

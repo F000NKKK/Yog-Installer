@@ -54,6 +54,8 @@ impl Planning<'_> {
             releases: BTreeMap::new(),
             rust_toolchains: BTreeMap::new(),
             compiler_conflicts: Vec::new(),
+            profile_versions: None,
+            compatibility_releases: BTreeMap::new(),
             ownership: None,
         };
         for id in selection::in_order(self.catalog, &wanted) {
@@ -85,6 +87,14 @@ impl Planning<'_> {
         self.add_removals(product, &normal, &mut plan);
         self.order_removals(&mut plan);
         self.select_build_compilers(&normal, &mut plan)?;
+        let versions = crate::plans::overview::scope_versions(
+            self.catalog,
+            product,
+            &normal,
+            self.installed,
+            &plan.changes,
+        );
+        crate::plans::overview::bind_profile(&mut plan, versions, self.newest, self.parallel);
         let external = Ownership::external_bindings(&normal, self.installed);
         if self.ownership.needs_commit(product, &normal)
             || self.ownership.external_changed(product, &external)

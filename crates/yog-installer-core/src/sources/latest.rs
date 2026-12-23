@@ -32,7 +32,7 @@ pub struct News {
 pub struct Latest {
     /// Id → its newest release.
     pub newest: BTreeMap<String, Release>,
-    /// Eligible archive releases for components that support parallel versions.
+    /// Eligible exact releases for version selection and retained-release compatibility.
     pub parallel: BTreeMap<String, Vec<Release>>,
     /// Stable official Debian fallback per APT-owned product.
     pub apt_releases: BTreeMap<String, Release>,
@@ -123,15 +123,16 @@ pub fn fetch(catalog: &Catalog) -> Latest {
                         }
                     }));
                 }
-                if catalog.component(&id).is_some_and(|c| c.parallel_versions) {
-                    out.parallel.insert(
-                        id.clone(),
-                        list.iter()
-                            .filter(|r| crate::sources::releases::carries(&source, r))
-                            .cloned()
-                            .collect(),
-                    );
-                }
+                // Retain exact metadata even for single-version products. A
+                // currently installed older release must not be validated
+                // using a newer release's requirements.
+                out.parallel.insert(
+                    id.clone(),
+                    list.iter()
+                        .filter(|r| crate::sources::releases::carries(&source, r))
+                        .cloned()
+                        .collect(),
+                );
                 // A release without this platform's file (not built yet, or
                 // failed) isn't one to install.
                 if let Some(newest) = list

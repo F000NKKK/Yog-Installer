@@ -31,6 +31,9 @@ pub struct Plan {
     /// Selected compiler used to build a Cargo tool in this product plan.
     pub rust_toolchains: BTreeMap<String, String>,
     pub compiler_conflicts: Vec<Conflict>,
+    /// Effective runtime bindings of the product being modified, not the global inventory.
+    pub profile_versions: Option<BTreeMap<String, String>>,
+    pub compatibility_releases: BTreeMap<(String, String), Release>,
     pub ownership: Option<OwnershipChange>,
 }
 
@@ -95,13 +98,8 @@ pub fn apply(
     result
 }
 
-fn run(
-    catalog: &Catalog,
-    plan: &Plan,
-    mode: Mode,
-    keep_downloads: bool,
-    ctx: &Context,
-) -> Result<(), String> {
+/// Validate compatibility before the operation journal or installation is changed.
+pub fn validate_plan(catalog: &Catalog, plan: &Plan, home: &yog_home::Home) -> Result<(), String> {
     if let Some(conflict) = plan.compiler_conflicts.first() {
         return Err(format!(
             "Cargo component {} {} requires Rust {} or newer; selected Rust {}.",
@@ -111,6 +109,37 @@ fn run(
             conflict.found.as_deref().unwrap_or("?")
         ));
     }
+    let installed = if plan.profile_versions.is_none() && !plan.releases.is_empty() {
+        crate::detect::installed(
+            catalog,
+            &Components::read(&home.components_file())?,
+            &crate::detect::RealSystem,
+        )
+    } else {
+        Vec::new()
+    };
+    let conflicts = crate::plans::overview::conflicts(catalog, plan, &installed)?;
+    if let Some(conflict) = conflicts.first() {
+        return Err(format!(
+            "Release {} {} needs {} {} — selected {}.",
+            conflict.component,
+            conflict.version,
+            conflict.needs,
+            conflict.requirement,
+            conflict.found.as_deref().unwrap_or("none")
+        ));
+    }
+    Ok(())
+}
+
+fn run(
+    catalog: &Catalog,
+    plan: &Plan,
+    mode: Mode,
+    keep_downloads: bool,
+    ctx: &Context,
+) -> Result<(), String> {
+    validate_plan(catalog, plan, ctx.home)?;
     let mut downloads: BTreeMap<(String, String), PathBuf> = BTreeMap::new();
     if mode == Mode::DownloadAllThenInstall {
         for change in &plan.changes {
@@ -352,6 +381,8 @@ mod tests {
             releases: BTreeMap::new(),
             rust_toolchains: BTreeMap::new(),
             compiler_conflicts: Vec::new(),
+            profile_versions: None,
+            compatibility_releases: BTreeMap::new(),
             ownership: Some(OwnershipChange {
                 product: "yog.idle".into(),
                 selection: Some(selection.clone()),
@@ -367,6 +398,8 @@ mod tests {
             releases: BTreeMap::new(),
             rust_toolchains: BTreeMap::new(),
             compiler_conflicts: Vec::new(),
+            profile_versions: None,
+            compatibility_releases: BTreeMap::new(),
             ownership: Some(OwnershipChange {
                 product: "yog.idle".into(),
                 selection: None,
