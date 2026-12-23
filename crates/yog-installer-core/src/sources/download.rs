@@ -151,6 +151,13 @@ fn fetch(
         send(pipe, &buf[..n])?;
         done += n as u64;
     }
+    // A cached file with the exact published digest is already complete.
+    // Avoid a pointless network request (and allow an offline install).
+    if sha256.is_some() && verify(url, hash.clone(), sha256).is_ok() {
+        cancel.check()?;
+        progress(done, Some(done));
+        return Ok(());
+    }
     let mut total = None;
     // One connection per stretch between pauses: a pause closes it, so the
     // download really stops; going on asks for the rest.
@@ -212,5 +219,38 @@ fn verify(url: &str, hash: Sha256, sha256: Option<&str>) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("{url}: {DAMAGED} (sha256 {got}, not {want})"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verified_cache_works_offline_for_file_and_stream() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("archive");
+        let bytes = b"the exact cached archive";
+        std::fs::write(&path, bytes).unwrap();
+        let digest = hex(&Sha256::digest(bytes));
+        let url = "offline://no-network";
+        let cancel = Cancel::default();
+        download(url, &path, Some(&digest), &cancel, &|_, _| {}).unwrap();
+        stream(
+            url,
+            &path,
+            Some(&digest),
+            &cancel,
+            &|_, _| {},
+            Some(|mut pipe: Pipe| {
+                let mut actual = Vec::new();
+                pipe.read_to_end(&mut actual).unwrap();
+                assert_eq!(actual, bytes);
+                Ok(())
+            }),
+        )
+        .unwrap();
+        // An unknown digest is not proof of completeness.
+        assert!(download(url, &path, Some(&"0".repeat(64)), &cancel, &|_, _| {}).is_err());
     }
 }

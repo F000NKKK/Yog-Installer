@@ -367,3 +367,260 @@ mod tests {
         assert_eq!(Ownership::read(&home).unwrap(), read);
     }
 }
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+    use crate::machine::detect::{self, RealSystem};
+    use crate::plans::progress::Cancel;
+    use crate::plans::selection::Selection;
+    use crate::plans::versioned::Planning;
+    use crate::sources::releases::{Asset, SOURCE_ARCHIVE};
+    use sha2::{Digest, Sha256};
+    use std::fs;
+
+    const SDK: &str = "some.sdk";
+    const STABLE: &str = "editor.stable";
+    const NIGHTLY: &str = "editor.nightly";
+
+    const CATALOG: &str = r#"
+[[group]]
+id = "sdk"
+name = "SDKs"
+[[product]]
+id = "editor.stable"
+name = "Editor"
+description = ""
+program = "editor"
+workloads = []
+source = { kind = "github", repo = "owner/editor", assets = {}, channel = { kind = "stable" } }
+[[product]]
+id = "editor.nightly"
+name = "Editor Nightly"
+description = ""
+program = "editor-nightly"
+workloads = []
+source = { kind = "github", repo = "owner/editor", assets = {}, channel = { kind = "prerelease-prefix", prefix = "nightly-" } }
+[[component]]
+id = "some.sdk"
+name = "Development kit"
+description = ""
+group = "sdk"
+parallel_versions = true
+source = { kind = "git", repo = "owner/sdk" }
+"#;
+
+    fn select_sdk(version: &str) -> Selection {
+        Selection {
+            checked: [SDK.into()].into(),
+            versions: [(SDK.into(), [version.into()].into())].into(),
+            ..Default::default()
+        }
+    }
+
+    fn cached_release(ctx: &Context, version: &str, supplied: Option<&std::path::Path>) -> Release {
+        let asset = Asset {
+            name: SOURCE_ARCHIVE.into(),
+            url: "offline://no-network".into(),
+            size: 0,
+            sha256: None,
+        };
+        let mut release = Release::bare(version);
+        release.assets.push(asset);
+        let path = cache_path(ctx, SDK, &release, SOURCE_ARCHIVE);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if let Some(supplied) = supplied {
+            fs::copy(supplied, &path).unwrap();
+        } else {
+            let file = fs::File::create(&path).unwrap();
+            let writer = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+            let mut tar = tar::Builder::new(writer);
+            let mut header = tar::Header::new_gnu();
+            header.set_size(version.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            tar.append_data(&mut header, "sdk/version", version.as_bytes())
+                .unwrap();
+            tar.into_inner().unwrap().finish().unwrap();
+        }
+        let bytes = fs::read(&path).unwrap();
+        release.assets[0].size = bytes.len() as u64;
+        release.assets[0].sha256 = Some(crate::sources::http::hex(&Sha256::digest(&bytes)));
+        release
+    }
+
+    fn marker_bytes(ctx: &Context, release: &Release, marker: &str) -> Vec<u8> {
+        use std::io::Read;
+        let file = fs::File::open(cache_path(ctx, SDK, release, SOURCE_ARCHIVE)).unwrap();
+        let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
+        for entry in archive.entries().unwrap() {
+            let mut entry = entry.unwrap();
+            let path = entry.path().unwrap();
+            let rest: PathBuf = path.components().skip(1).collect();
+            if rest == std::path::Path::new(marker) {
+                let mut bytes = Vec::new();
+                entry.read_to_end(&mut bytes).unwrap();
+                return bytes;
+            }
+        }
+        panic!("missing marker from fixture archive");
+    }
+
+    fn planned(
+        catalog: &Catalog,
+        ctx: &Context,
+        product: &str,
+        selection: &Selection,
+        releases: &[Release],
+    ) -> Plan {
+        let installed = detect::installed(
+            catalog,
+            &Components::read(&ctx.home.components_file()).unwrap(),
+            &RealSystem,
+        );
+        let latest = [(SDK.to_owned(), releases.last().unwrap().clone())].into();
+        let parallel = [(SDK.to_owned(), releases.to_vec())].into();
+        Planning {
+            catalog,
+            installed: &installed,
+            newest: &latest,
+            parallel: &parallel,
+            ownership: &Ownership::read(ctx.home).unwrap(),
+        }
+        .build(product, selection)
+        .unwrap()
+    }
+
+    fn setup_legacy(catalog: &Catalog, ctx: &Context, release: &Release) -> PathBuf {
+        let home = ctx.home;
+        let mut legacy_catalog = catalog.clone();
+        legacy_catalog.components[0].parallel_versions = false;
+        let old_archive = cache_path(ctx, SDK, release, SOURCE_ARCHIVE);
+        let old = install::install(
+            &item(&legacy_catalog, SDK).unwrap(),
+            release,
+            Some(&old_archive),
+            None,
+            ctx,
+        )
+        .unwrap();
+        let mut receipts = Components::default();
+        receipts.put(Installed {
+            id: SDK.into(),
+            version: release.version.clone(),
+            path: old.clone(),
+        });
+        for (product, version) in [(STABLE, "2.8.0"), (NIGHTLY, "nightly-20261223-000000")] {
+            let path = home.product_dir(product, version);
+            fs::create_dir_all(&path).unwrap();
+            receipts.put(Installed {
+                id: product.into(),
+                version: version.into(),
+                path,
+            });
+        }
+        receipts.write(&home.components_file()).unwrap();
+        // Old format without version pins, and a second product with no receipt at all.
+        fs::write(
+            home.root().join("component-ownership.toml"),
+            r#"
+[selections."editor.stable"]
+workloads = []
+unchecked = []
+checked = ["some.sdk"]
+"#,
+        )
+        .unwrap();
+        old
+    }
+
+    fn migrate(versions: [&str; 2], supplied: [Option<&std::path::Path>; 2], marker: &str) {
+        let temp = tempfile::tempdir().unwrap();
+        let home = yog_home::Home::at(temp.path().join("home"));
+        let cancel = Cancel::default();
+        let sink = |_: Event| {};
+        let ctx = Context {
+            home: &home,
+            cancel: &cancel,
+            sink: &sink,
+            cargo_bin: temp.path().join("bin"),
+        };
+        let catalog = Catalog::parse(CATALOG).unwrap();
+        let [previous, next] = versions;
+        let releases = [
+            cached_release(&ctx, previous, supplied[0]),
+            cached_release(&ctx, next, supplied[1]),
+        ];
+        let expected = [
+            marker_bytes(&ctx, &releases[0], marker),
+            marker_bytes(&ctx, &releases[1], marker),
+        ];
+        let old = setup_legacy(&catalog, &ctx, &releases[0]);
+        let receipts = Components::read(&home.components_file()).unwrap();
+        let installed = detect::installed(&catalog, &receipts, &RealSystem);
+        let before = Ownership::read(&home).unwrap();
+        let stable = before.selection(&catalog, STABLE, &installed);
+        assert_eq!(stable, select_sdk(previous));
+        let plan = planned(&catalog, &ctx, STABLE, &stable, &releases);
+        assert!(plan.changes.is_empty());
+        apply(&catalog, &plan, Mode::default(), true, &ctx).unwrap();
+        let nightly = planned(&catalog, &ctx, NIGHTLY, &select_sdk(next), &releases);
+        assert_eq!(
+            nightly.changes,
+            [Change::Install {
+                id: SDK.into(),
+                version: next.into()
+            }]
+        );
+        apply(&catalog, &nightly, Mode::DownloadAllThenInstall, true, &ctx).unwrap();
+        let new = home.component_dir(SDK, next);
+        assert_eq!(fs::read(old.join(marker)).unwrap(), expected[0]);
+        assert_eq!(fs::read(new.join(marker)).unwrap(), expected[1]);
+        // Stable now joins Nightly on the newer SDK. Only then can old files go.
+        let upgrade = planned(&catalog, &ctx, STABLE, &select_sdk(next), &releases);
+        assert_eq!(
+            upgrade.changes,
+            [Change::Remove {
+                id: SDK.into(),
+                version: previous.into()
+            }]
+        );
+        apply(&catalog, &upgrade, Mode::default(), true, &ctx).unwrap();
+        assert!(!old.exists());
+        assert_eq!(fs::read(new.join(marker)).unwrap(), expected[1]);
+        let inventory = Components::read(&home.components_file()).unwrap();
+        let installed = detect::installed(&catalog, &inventory, &RealSystem);
+        let ownership = Ownership::read(&home).unwrap();
+        assert_eq!(
+            ownership.selection(&catalog, STABLE, &installed),
+            select_sdk(next)
+        );
+        assert_eq!(
+            ownership.selection(&catalog, NIGHTLY, &installed),
+            select_sdk(next)
+        );
+        assert_eq!(inventory.installed.len(), 3); // two products, one shared SDK
+        let remove = planned(&catalog, &ctx, NIGHTLY, &Selection::default(), &releases);
+        assert!(remove.changes.is_empty()); // Stable still needs it
+        apply(&catalog, &remove, Mode::default(), true, &ctx).unwrap();
+        assert!(new.exists());
+    }
+
+    #[test]
+    fn migrate_legacy_selection_with_two_delivery_channels_then_remove_only_unshared_versions() {
+        migrate(["1.0.0", "2.0.0"], [None, None], "version");
+    }
+
+    #[test]
+    #[ignore = "requires two genuine SDK release archives"]
+    fn migrate_two_public_sdk_release_archives() {
+        let dir = PathBuf::from(std::env::var("YOG_REAL_SDK_ARCHIVES").unwrap());
+        let old = dir.join("0.7.0-beta.6.tar.gz");
+        let new = dir.join("0.7.0-beta.7.tar.gz");
+        migrate(
+            ["0.7.0-beta.6", "0.7.0-beta.7"],
+            [Some(&old), Some(&new)],
+            "rust/Cargo.toml",
+        );
+    }
+}
