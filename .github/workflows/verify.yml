@@ -22,7 +22,9 @@ jobs:
       - name: Release guard regression tests
         if: runner.os == 'Linux'
         working-directory: yog/Yog-Installer
-        run: bash .github/scripts/test-release.sh
+        run: |
+          bash .github/scripts/test-release.sh
+          bash .github/scripts/test-published-editor-packages-fixtures.sh
       - uses: actions/checkout@v7
         with:
           repository: F000NKKK/Substrate-Platform
