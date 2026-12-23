@@ -1,0 +1,23 @@
+{
+  "binary_assets": [
+    {
+      "name": "Yog.Installer_2.0.0_amd64.AppImage",
+      "digest": "sha256:70439933703ee53b2ff58a35eda3c2e84fec1a1b06619996e4ad130727101a7a",
+      "size": 85686776
+    },
+    {
+      "name": "Yog.Installer_2.0.0_x64-setup.exe",
+      "digest": "sha256:b8cbb5a862362c2616166433c0c5d87c0bb8a05a444a2793e2d9341c20d9edcb",
+      "size": 5458227
+    },
+    {
+      "name": "Yog.Installer_universal.app.tar.gz",
+      "digest": "sha256:2ce72de377e9057f864a98b3be25dc266c4c644cc1b58212f20cb72637b2dddf",
+      "size": 14463019
+    }
+  ],
+  "expected_sha": "771babb138497f56a37b8311b7030bedff63b1c0",
+  "release_id": 494434133,
+  "release_run": 51314776479,
+  "tag": "v2.0.0"
+}

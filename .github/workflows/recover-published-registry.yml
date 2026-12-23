@@ -1,0 +1,24 @@
+# Recover the registry omitted from an already public verified release.
+# Never creates/replaces a tag, release, or binary package.
+name: Recover published registry
+on:
+  push:
+    branches: [master]
+    paths: [release-registry-repair.json]
+permissions:
+  contents: read
+jobs:
+  registry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Verify the exact public release and recover its registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/recover-published-registry.sh release-registry-repair.json
