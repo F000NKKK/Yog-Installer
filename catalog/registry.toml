@@ -1,6 +1,6 @@
 # Repository catalog registry: it contains discovery coordinates, not product definitions.
 schema = 1
-revision = 17
+revision = 18
 
 [installer]
 name = "Yog Installer"
@@ -15,9 +15,9 @@ assets = { "linux-x86_64" = "_amd64.AppImage", "windows-x86_64" = "_x64-setup.ex
 repo = "F000NKKK/Yog-IDLE"
 asset = "installer-catalog.toml"
 channel = { kind = "stable" }
-bootstrap = { commit = "18b0cccb3ff36b01a6a7ca6f158606c85f4d1d83", path = "installer/catalog.toml" }
+bootstrap = { commit = "9704758b72630441806e1659c3f480e6ffa7a4e9", path = "installer/catalog.toml" }
 
 [[repository]]
 repo = "F000NKKK/Yog-Mod-Loader"
 asset = "installer-catalog.toml"
-bootstrap = { commit = "e761a626143b54a2e25ebb4795056cbef1003c8b", path = "installer/catalog.toml" }
+bootstrap = { commit = "fc6ac481f5abe37a48f4f4ddf9f1ccb450060ff2", path = "installer/catalog.toml" }
