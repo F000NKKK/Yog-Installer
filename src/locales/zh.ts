@@ -174,6 +174,16 @@ export const zh = {
   "Invalid Cargo component source.": "无效的 Cargo 组件来源。",
   "The installed Cargo version could not be verified.": "无法验证已安装的 Cargo 组件版本。",
   "Select a component version that meets the compatibility requirement.": "请选择符合兼容性要求的组件版本。",
+  "Invalid maintenance profile.": "维护配置无效。",
+  "Invalid service executable identity.": "服务可执行文件标识无效。",
+  "Maintenance directory is not the selected profile directory.": "维护目录与所选配置的目录不一致。",
+  "Maintenance lock is not a regular file.": "维护锁不是普通文件。",
+  "Missing lifecycle contract.": "缺少服务生命周期管理约定。",
+  "Service lifecycle profile is not a catalog product.": "服务生命周期配置不对应目录中的产品。",
+  "Service lifecycle target does not match its own profile.": "服务生命周期目标与所属配置不一致。",
+  "The service profile does not match the installation plan.": "服务配置与安装计划不一致。",
+  "The service profile has no resolved target.": "服务配置中没有已解析的目标。",
+  "service version verification: excessive output": "服务版本验证：输出过多。",
   "cancelled": "已取消。"
 } satisfies Record<keyof typeof ru, string>;
 

@@ -181,6 +181,16 @@ export const ru = {
   "Invalid Cargo component source.": "Некорректный источник компонента Cargo.",
   "The installed Cargo version could not be verified.": "Не удалось подтвердить установленную версию Cargo-компонента.",
   "Select a component version that meets the compatibility requirement.": "Выберите версию компонента, удовлетворяющую требованиям совместимости.",
+  "Invalid maintenance profile.": "Некорректный профиль обслуживания.",
+  "Invalid service executable identity.": "Некорректные данные исполняемого файла службы.",
+  "Maintenance directory is not the selected profile directory.": "Каталог обслуживания не соответствует выбранному профилю.",
+  "Maintenance lock is not a regular file.": "Файл блокировки обслуживания не является обычным файлом.",
+  "Missing lifecycle contract.": "Не задан контракт управления жизненным циклом службы.",
+  "Service lifecycle profile is not a catalog product.": "Профиль службы не соответствует продукту из каталога.",
+  "Service lifecycle target does not match its own profile.": "Целевой компонент службы не соответствует своему профилю.",
+  "The service profile does not match the installation plan.": "Профиль службы не соответствует плану установки.",
+  "The service profile has no resolved target.": "Не удалось определить целевой компонент в профиле службы.",
+  "service version verification: excessive output": "Проверка версии службы: слишком большой объём вывода.",
   "cancelled": "Отменено.",
 } as const;
 

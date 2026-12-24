@@ -108,6 +108,30 @@ describe("language parity", () => {
     }
   });
 
+  it("localizes service lifecycle failures without hiding their meaning", () => {
+    const keys = [
+      "Invalid maintenance profile.",
+      "Invalid service executable identity.",
+      "Maintenance directory is not the selected profile directory.",
+      "Maintenance lock is not a regular file.",
+      "Missing lifecycle contract.",
+      "Service lifecycle profile is not a catalog product.",
+      "Service lifecycle target does not match its own profile.",
+      "The service profile does not match the installation plan.",
+      "The service profile has no resolved target.",
+      "service version verification: excessive output",
+    ] as const;
+    for (const [locale, catalog] of [["ru", ru], ["zh-CN", zh]] as const) {
+      setLocale(locale);
+      for (const key of keys) {
+        expect(installerError(key)).toBe(catalog[key]);
+        expect(installerError(key)).not.toBe(key);
+      }
+    }
+    setLocale("en");
+    for (const key of keys) expect(installerError(key)).toBe(key);
+  });
+
   it("localizes installer errors and leaves external diagnostic details readable", () => {
     setLocale("zh-CN");
     expect(installerError("The installed version changed. Refresh and try again.")).toContain("请刷新");
