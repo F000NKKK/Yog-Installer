@@ -230,8 +230,8 @@ impl Registry {
     }
 }
 
-/// Compose the exact owner checkouts supplied to a native acceptance test.
-#[cfg(test)]
+/// Compose the exact owner checkouts supplied to the Linux package acceptance test.
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) fn native_owner_catalog(
     idle: &std::path::Path,
     loader: &std::path::Path,
