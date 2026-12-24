@@ -24,8 +24,11 @@ const STABLE: &str = "fixture.stable";
 const NIGHTLY: &str = "fixture.nightly";
 const CLI: &str = "yog.cli";
 const ANALYZER: &str = "yog.script.analyzer";
-const CLI_VERSION: &str = "0.62.0";
-const ANALYZER_VERSION: &str = "0.1.2";
+const CLI_VERSION: &str = "0.63.0";
+const GENERATOR: &str = "yog.script.generator";
+const COMPILER: &str = "yog.script.compiler";
+const WORKER_VERSION: &str = "0.1.0";
+const ANALYZER_VERSION: &str = "0.1.3";
 const CATALOG: &str = r#"
 [[group]]
 id = "tooling"
@@ -54,7 +57,7 @@ description = ""
 group = "tooling"
 parallel_versions = true
 source = { kind = "crate", name = "yog-cli", executable = { name = "yog", version_prefix = "yog " } }
-lifecycle = { versions = ">=0.62.0", executable = "yog", stop = ["services", "stop"], start = ["services", "start"], health = ["services", "status", "--json", "--require-ready"], watches = ["yog.script.analyzer"], start_requires = ["yog.script.analyzer"] }
+lifecycle = { versions = ">=0.63.0, <0.64.0", executable = "yog", stop = ["services", "stop-all"], start = ["services", "start"], health = ["services", "status", "--json", "--require-ready"], watches = ["yog.script.generator", "yog.script.compiler", "yog.script.analyzer"], start_requires = ["yog.script.generator", "yog.script.compiler", "yog.script.analyzer"] }
 
 [[component]]
 id = "yog.script.analyzer"
@@ -63,6 +66,22 @@ description = ""
 group = "tooling"
 parallel_versions = true
 source = { kind = "crate", name = "yog-script-analyzer", executable = { name = "yog-script-analyzer", version_prefix = "yog-script-analyzer " } }
+
+[[component]]
+id = "yog.script.generator"
+name = "Generator"
+description = ""
+group = "tooling"
+parallel_versions = true
+source = { kind = "crate", name = "yog-script-generator", executable = { name = "yog-script-generator", version_prefix = "yog-script-generator " } }
+
+[[component]]
+id = "yog.script.compiler"
+name = "Compiler"
+description = ""
+group = "tooling"
+parallel_versions = true
+source = { kind = "crate", name = "yog-script-compiler", executable = { name = "yog-script-compiler", version_prefix = "yog-script-compiler " } }
 "#;
 
 struct Fixture {
@@ -91,9 +110,20 @@ impl Fixture {
             });
         }
         let cli = install(&home, binaries, CLI, CLI_VERSION, "yog");
-        for name in ["yog-generator", "yog-compiler"] {
-            install(&home, binaries, CLI, CLI_VERSION, name);
-        }
+        let generator = install(
+            &home,
+            binaries,
+            GENERATOR,
+            WORKER_VERSION,
+            "yog-script-generator",
+        );
+        let compiler = install(
+            &home,
+            binaries,
+            COMPILER,
+            WORKER_VERSION,
+            "yog-script-compiler",
+        );
         let analyzer = install(
             &home,
             binaries,
@@ -103,6 +133,8 @@ impl Fixture {
         );
         for (id, version, path) in [
             (CLI, CLI_VERSION, &cli),
+            (GENERATOR, WORKER_VERSION, &generator),
+            (COMPILER, WORKER_VERSION, &compiler),
             (ANALYZER, ANALYZER_VERSION, &analyzer),
         ] {
             receipts.put(Installed {
@@ -235,7 +267,17 @@ fn managed_profiles_stop_start_and_preserve_shared_workers() {
     let binaries =
         PathBuf::from(std::env::var_os("YOG_NATIVE_WORKER_BIN").expect("native binary directory"));
     let fixture = Fixture::new(&binaries);
-    let all = [(CLI, CLI_VERSION), (ANALYZER, ANALYZER_VERSION)];
+    let all = [
+        (CLI, CLI_VERSION),
+        (GENERATOR, WORKER_VERSION),
+        (COMPILER, WORKER_VERSION),
+        (ANALYZER, ANALYZER_VERSION),
+    ];
+    let without_analyzer = [
+        (CLI, CLI_VERSION),
+        (GENERATOR, WORKER_VERSION),
+        (COMPILER, WORKER_VERSION),
+    ];
     for product in [STABLE, NIGHTLY] {
         fixture.apply(product, &plan(product, &all)).unwrap();
     }
@@ -248,7 +290,7 @@ fn managed_profiles_stop_start_and_preserve_shared_workers() {
     );
 
     // Shared managed files cannot be removed while Nightly retains ownership.
-    let mut invalid = plan(STABLE, &[(CLI, CLI_VERSION)]);
+    let mut invalid = plan(STABLE, &without_analyzer);
     invalid.changes.push(Change::Remove {
         id: ANALYZER.into(),
         version: ANALYZER_VERSION.into(),
@@ -259,7 +301,7 @@ fn managed_profiles_stop_start_and_preserve_shared_workers() {
 
     // Deselect only the optional Analyzer: stop Stable and preserve Nightly.
     fixture
-        .apply(STABLE, &plan(STABLE, &[(CLI, CLI_VERSION)]))
+        .apply(STABLE, &plan(STABLE, &without_analyzer))
         .unwrap();
     fixture.stopped(STABLE);
     assert_eq!(fixture.ready(NIGHTLY), nightly);

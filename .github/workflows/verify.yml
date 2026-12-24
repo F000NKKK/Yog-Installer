@@ -60,13 +60,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: F000NKKK/Yog-Mod-Loader
-          ref: 4a09efbe3779ff76ee049fc2ac36aad61d1d92ca
+          ref: 31d1ea07a7cfb1c1326bf35dde800f2b7e53afa0
           path: managed-loader
           persist-credentials: false
       - name: Build exact managed service candidate
         working-directory: managed-loader/rust
         run: |
-          cargo build --locked -p yog-cli -p yog-script-analyzer --bins
+          cargo build --locked -p yog-cli -p yog-script-analyzer -p yog-script-generator -p yog-script-compiler --bins
       - name: Managed services through isolated Installer profiles
         working-directory: yog/Yog-Installer
         env:
