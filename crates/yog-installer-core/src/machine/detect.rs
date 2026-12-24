@@ -215,6 +215,16 @@ pub fn installed(catalog: &Catalog, managed: &Components, system: &dyn System) -
             }
             continue;
         }
+        if matches!(c.source, Source::Zig) {
+            // A stale archive receipt must not hide a missing or different Zig.
+            out.retain(|f| {
+                f.id != c.id
+                    || f.path
+                        .as_deref()
+                        .and_then(|path| zig_version(system, path))
+                        .is_some_and(|version| version == f.version)
+            });
+        }
         if out.iter().any(|f| f.id == c.id) {
             continue;
         }
@@ -268,8 +278,10 @@ fn on_system(
                 &["run", toolchain, "rustc", "--version"],
             )?;
             let actual = version.strip_prefix("rustc ")?.split_whitespace().next()?;
+            // The CLI needs the verified Rustup proxy directory for the
+            // profile's exact compiler, even when it was installed externally.
             (semver::Version::parse(toolchain).is_err() || actual == toolchain)
-                .then(|| (toolchain.clone(), None))
+                .then(|| (toolchain.clone(), bin.is_absolute().then_some(bin)))
         }
         Source::RustComponent {
             toolchain,
@@ -320,14 +332,26 @@ fn on_system(
         }
         Source::Adoptium { major } => system_jdk(*major, system).map(|(v, p)| (v, Some(p))),
         Source::Zig => {
-            let v = system.run(
-                Path::new(&crate::machine::platform::exe("zig")),
-                &["version"],
-            )?;
-            Some((v.trim().to_string(), None))
+            let path = system.env("PATH")?;
+            std::env::split_paths(&path)
+                .filter(|directory| directory.is_absolute())
+                .find_map(|directory| {
+                    // Zig receipts consistently identify the directory that
+                    // contains the verified executable (archive or external).
+                    zig_version(system, &directory).map(|version| (version, Some(directory)))
+                })
         }
         Source::Github { .. } | Source::Git { .. } => None,
     }
+}
+
+fn zig_version(system: &dyn System, directory: &Path) -> Option<String> {
+    let output = system.run(
+        &directory.join(crate::machine::platform::exe("zig")),
+        &["version"],
+    )?;
+    let version = output.trim();
+    (!version.is_empty()).then(|| version.to_owned())
 }
 
 /// A rustup registration can outlive a removed executable or source tree.
@@ -539,6 +563,7 @@ mod tests {
         runs: HashMap<String, String>,
         files: HashMap<PathBuf, String>,
         dirs: HashMap<PathBuf, Vec<PathBuf>>,
+        env: HashMap<String, String>,
     }
 
     impl System for Fake {
@@ -555,12 +580,113 @@ mod tests {
         fn list_dir(&self, path: &Path) -> Vec<PathBuf> {
             self.dirs.get(path).cloned().unwrap_or_default()
         }
-        fn env(&self, _: &str) -> Option<String> {
-            None
+        fn env(&self, key: &str) -> Option<String> {
+            self.env.get(key).cloned()
         }
         fn home(&self) -> Option<PathBuf> {
             Some(PathBuf::from("/home/u"))
         }
+    }
+
+    #[test]
+    fn externally_installed_rust_and_zig_bind_the_verified_paths() {
+        use crate::plans::{ownership::Ownership, selection::Selection};
+        let base = std::env::temp_dir().join("yog-detector-fixture");
+        let cargo = base.join("cargo");
+        let rust_bin = cargo.join("bin");
+        let zig_bin = base.join("zig-selected");
+        let zig = zig_bin.join(crate::machine::platform::exe("zig"));
+        let mut sys = Fake::default();
+        sys.env
+            .insert("CARGO_HOME".into(), cargo.to_string_lossy().into());
+        sys.env.insert(
+            "PATH".into(),
+            std::env::join_paths([base.join("missing"), zig_bin.clone(), base.join("later")])
+                .unwrap()
+                .to_string_lossy()
+                .into(),
+        );
+        let rustup = rust_bin.join(crate::machine::platform::exe("rustup"));
+        sys.runs.insert(
+            format!("{} run 1.100.0 rustc --version", rustup.display()),
+            "rustc 1.100.0".into(),
+        );
+        sys.runs
+            .insert(format!("{} version", zig.display()), "0.15.2\n".into());
+
+        let found = installed(&Catalog::test_catalog(), &Components::default(), &sys);
+        let mut selection = Selection::default();
+        for (id, version, path) in [
+            ("rust.toolchain", "1.100.0", rust_bin),
+            ("zig", "0.15.2", zig_bin),
+        ] {
+            let tool = found.iter().find(|f| f.id == id).unwrap();
+            assert!(!tool.managed);
+            assert_eq!(tool.version, version);
+            assert_eq!(tool.path.as_ref(), Some(&path));
+            selection
+                .versions
+                .insert(id.into(), [version.into()].into());
+        }
+        let bindings = Ownership::external_bindings(&selection, &found);
+        assert_eq!(bindings.len(), 2);
+        for binding in bindings {
+            assert!(binding.path.is_absolute());
+            assert_eq!(
+                found
+                    .iter()
+                    .find(|tool| tool.id == binding.id)
+                    .unwrap()
+                    .path
+                    .as_ref(),
+                Some(&binding.path)
+            );
+        }
+    }
+
+    #[test]
+    fn stale_zig_receipt_does_not_hide_the_working_external_binary() {
+        let base = std::env::temp_dir().join("yog-zig-detection");
+        let archive = base.join("managed");
+        let external = base.join("external");
+        let name = crate::machine::platform::exe("zig");
+        let mut receipts = Components::default();
+        receipts.put(yog_home::components::Installed {
+            id: "zig".into(),
+            version: "0.15.2".into(),
+            path: archive.clone(),
+        });
+        let mut sys = Fake::default();
+        sys.env.insert(
+            "PATH".into(),
+            std::env::join_paths([&external])
+                .unwrap()
+                .to_string_lossy()
+                .into(),
+        );
+        sys.runs.insert(
+            format!("{} version", archive.join(&name).display()),
+            "0.14.0".into(),
+        );
+        sys.runs.insert(
+            format!("{} version", external.join(&name).display()),
+            "0.15.2".into(),
+        );
+        let catalog = Catalog::test_catalog();
+        let found = installed(&catalog, &receipts, &sys);
+        let zig = found.iter().find(|f| f.id == "zig").unwrap();
+        assert_eq!(zig.path.as_ref(), Some(&external));
+        assert_eq!(zig.version, "0.15.2");
+        assert!(!zig.managed);
+
+        sys.runs.insert(
+            format!("{} version", archive.join(&name).display()),
+            "0.15.2".into(),
+        );
+        let found = installed(&catalog, &receipts, &sys);
+        let zig = found.iter().find(|f| f.id == "zig").unwrap();
+        assert_eq!(zig.path.as_ref(), Some(&archive));
+        assert!(zig.managed);
     }
 
     #[test]

@@ -983,15 +983,15 @@ mod native_package_tests {
                 managed: true,
             })
             .collect::<Vec<_>>();
-        installed.extend([
-            tools.cli.clone(),
-            Found {
-                id: COMPILER.into(),
-                version: rust_version,
-                path: None,
-                managed: false,
-            },
-        ]);
+        let compiler = Found {
+            id: COMPILER.into(),
+            version: rust_version,
+            path: Some(crate::machine::detect::cargo_bin(
+                &crate::machine::detect::RealSystem,
+            )),
+            managed: false,
+        };
+        installed.extend([tools.cli.clone(), compiler.clone()]);
         installed.extend(tools.analyzer.clone());
         installed.extend(tools.workers.clone());
 
@@ -1043,7 +1043,8 @@ checked = ["yog.cli", "rust.toolchain"]
             let versions = plan.profile_versions.as_ref().unwrap();
             assert!(check(&[(product.into(), product_version, needs)], versions).is_empty());
             let receipt = plan.ownership.as_ref().unwrap();
-            for tool in std::iter::once(&tools.cli)
+            for tool in [&tools.cli, &compiler]
+                .into_iter()
                 .chain(tools.analyzer.as_ref())
                 .chain(&tools.workers)
             {
@@ -1055,7 +1056,8 @@ checked = ["yog.cli", "rust.toolchain"]
             let persisted = Ownership::read(ctx.home).unwrap();
             assert!(!persisted.external_changed(product, &receipt.external));
             let selection = persisted.selection(catalog, product, &installed);
-            for tool in std::iter::once(&tools.cli)
+            for tool in [&tools.cli, &compiler]
+                .into_iter()
                 .chain(tools.analyzer.as_ref())
                 .chain(&tools.workers)
             {
