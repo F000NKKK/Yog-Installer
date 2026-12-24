@@ -844,6 +844,7 @@ mod native_package_tests {
     struct NativeTools {
         cli: crate::machine::detect::Found,
         analyzer: Option<crate::machine::detect::Found>,
+        workers: Vec<crate::machine::detect::Found>,
         manifest: crate::plans::compat::ReleaseManifest,
     }
 
@@ -915,9 +916,28 @@ mod native_package_tests {
                 "The new CLI must not expose the legacy LSP subcommand"
             );
         }
+        // A new release may require independently published worker packages.
+        // The native acceptance checkout installs each executable into one
+        // test Cargo root; bind its actual binary rather than inferring a
+        // worker from the coordinator version.
+        let mut workers = Vec::new();
+        for (id, program) in [
+            ("yog.script.generator", "yog-script-generator"),
+            ("yog.script.compiler", "yog-script-compiler"),
+        ] {
+            if manifest.requires.contains_key(id) {
+                let path = cli
+                    .path
+                    .as_ref()
+                    .unwrap()
+                    .with_file_name(format!("{program}{}", std::env::consts::EXE_SUFFIX));
+                workers.push(external_tool(catalog, id, &path));
+            }
+        }
         Some(NativeTools {
             cli,
             analyzer,
+            workers,
             manifest,
         })
     }
@@ -973,6 +993,7 @@ mod native_package_tests {
             },
         ]);
         installed.extend(tools.analyzer.clone());
+        installed.extend(tools.workers.clone());
 
         // The pre-versioned Stable receipt knows only its old CLI/compiler.
         // The actual target manifest is what adds the standalone analyzer to
@@ -1022,7 +1043,10 @@ checked = ["yog.cli", "rust.toolchain"]
             let versions = plan.profile_versions.as_ref().unwrap();
             assert!(check(&[(product.into(), product_version, needs)], versions).is_empty());
             let receipt = plan.ownership.as_ref().unwrap();
-            for tool in std::iter::once(&tools.cli).chain(tools.analyzer.as_ref()) {
+            for tool in std::iter::once(&tools.cli)
+                .chain(tools.analyzer.as_ref())
+                .chain(&tools.workers)
+            {
                 assert!(receipt.external.iter().any(|binding| binding.id == tool.id
                     && binding.version == tool.version
                     && Some(&binding.path) == tool.path.as_ref()));
@@ -1031,7 +1055,10 @@ checked = ["yog.cli", "rust.toolchain"]
             let persisted = Ownership::read(ctx.home).unwrap();
             assert!(!persisted.external_changed(product, &receipt.external));
             let selection = persisted.selection(catalog, product, &installed);
-            for tool in std::iter::once(&tools.cli).chain(tools.analyzer.as_ref()) {
+            for tool in std::iter::once(&tools.cli)
+                .chain(tools.analyzer.as_ref())
+                .chain(&tools.workers)
+            {
                 assert_eq!(selection.versions[&tool.id], [tool.version.clone()].into());
             }
         }
