@@ -29,6 +29,11 @@ pub struct AptTransition {
 }
 
 impl AptTransition {
+    /// Exact profile selection activated only after the package manager succeeds.
+    pub fn target_selection(&self) -> &Selection {
+        &self.target
+    }
+
     /// Check actual inventory again after staging and after the package
     /// manager. A concurrent modification may never be silently overwritten.
     pub fn verify(

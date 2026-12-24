@@ -1,6 +1,7 @@
 //! The catalog (the channel): products, workloads, components and their
 //! groups, and where each component is published. See `catalog/registry.toml`.
 
+pub use super::lifecycle::Lifecycle;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -282,6 +283,9 @@ pub struct Component {
     /// Additional exact Rustup channels supported by this toolchain family.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub supported_toolchains: Vec<String>,
+    /// Optional control protocol for this component’s exact isolated versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifecycle: Option<Lifecycle>,
     pub source: Source,
 }
 
@@ -554,6 +558,31 @@ impl Catalog {
                 && !probe.valid()
             {
                 return Err(format!("catalog: {id} has an invalid verification probe"));
+            }
+        }
+        for component in &self.components {
+            if component
+                .lifecycle
+                .as_ref()
+                .is_some_and(|lifecycle| !lifecycle.valid(component))
+            {
+                return Err(format!(
+                    "catalog: {} has an invalid service lifecycle",
+                    component.id
+                ));
+            }
+        }
+        for component in &self.components {
+            if let Some(lifecycle) = &component.lifecycle {
+                let mut watched = HashSet::new();
+                if lifecycle.watches.iter().any(|id| {
+                    id == &component.id || self.component(id).is_none() || !watched.insert(id)
+                }) {
+                    return Err(format!(
+                        "catalog: {} has an invalid watched service component",
+                        component.id
+                    ));
+                }
             }
         }
         let mut debian_packages = HashSet::new();

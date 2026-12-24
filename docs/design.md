@@ -69,6 +69,17 @@ components can declare a probe: a fixed `--version` check with an expected
 prefix, or a file relative to the installed sysroot. The catalog cannot
 supply arbitrary command arguments or escape that sysroot through a path.
 
+### Managed user-profile services
+
+An isolated versioned Cargo component can opt into repository-declared lifecycle
+commands. The Installer binds every control invocation to the exact managed
+executable and selected product profile, takes the provider's shared maintenance
+lock, completes shutdown before installation mutations, and starts/checks the
+new service only after the profile selection was committed. Explicit watched
+component identities cover supervisors whose workers ship separately. A startup
+failure preserves the installed files and committed selection and reports the
+service as not ready. See the [service lifecycle contract](../catalog/README.md#optional-managed-service-lifecycle).
+
 ## Installer 2.0 architecture
 
 The release target is a repository-owned catalog contract. The Installer discovers

@@ -64,6 +64,68 @@ runtime consumers. Rustup extras follow their declared family; Cargo tools requi
 an executable identity and a verified version. Provider versions come from that
 provider's published data, including Cargo's declared minimum Rust when available.
 
+## Optional managed service lifecycle
+
+A repository-owned component may declare a lifecycle protocol for the versions
+that provide it. This is intentionally restricted to **parallel managed Cargo
+tools** with an executable identity; no global executable lookup, arbitrary
+path, command interpreter, shell expansion or component-specific Installer
+logic is allowed. For example, an illustrative isolated component:
+
+```toml
+[[component]]
+id = "example.cli"
+name = "Example CLI"
+description = "Owns a per-profile worker supervisor."
+group = "compiler-tools"
+parallel_versions = true
+source = { kind = "crate", name = "example-cli", executable = { name = "example", version_prefix = "example " } }
+lifecycle = { versions = ">=1.2.0", executable = "example", stop = ["services", "stop"], start = ["services", "start"], health = ["services", "status", "--json", "--require-ready"], watches = ["example.worker"] }
+```
+
+- `versions` is a mandatory semver constraint so a new manifest does not
+  issue service commands to older tools that do not support them.
+- `executable` must match the source's declared executable; the Installer
+  runs only the exact managed, isolated path and verifies its reported version
+  before every lifecycle command. Arguments are literal bounded arrays.
+- `stop` is required. It must synchronously disable automatic restart and
+  return success only after the scoped service has stopped (including an
+  already stopped service). `start` and `health` are optional together;
+  health must have a successful exit only when ready.
+- `watches` names distinct existing component IDs, not paths or process
+  names. A change to a watched selected binding stops and, if configured,
+  starts the owning supervisor even if its own version remains the same.
+- The provider receives only the selected product's `YOG_PRODUCT_ID` and the
+  actual `YOG_HOME` as Installer-defined scope. Stable and Nightly must use
+  distinct product IDs; service runtime state must also be version-specific.
+  The provider must acquire the same advisory maintenance file lock
+  `$YOG_HOME/maintenance/<product>/service.lock` before auto-starting, and keep
+  it through startup. The Installer holds that lock from preflight through
+  stop, file and ownership changes, then releases it before explicit startup.
+  A crashed lock holder automatically releases the kernel lock; the lock file
+  stays. Stop and health commands must work while maintenance is held.
+- Stop is before any installation mutation (after successful downloads in
+  download-all mode). Failed stop aborts the transaction. Installer stops the
+  old selected service version(s) when their profile or files are disrupted;
+  relinquished non-active pins can be stopped without removing the files
+  shared by another profile. It does not enumerate/kill unrelated processes.
+  An ambiguous old profile without exact pins cannot authorize replacing or
+  removing service files. External executables are never lifecycle-controlled.
+- Configured startup/health runs only after successful installation and
+  profile commit (or an explicit retry of that resolved profile). A failure
+  is reported as **installation committed, service not ready**, not a
+  successful transaction or claimed rollback. On cancellation/failure before
+  commit, already stopped services stay stopped; no speculative restart.
+  Control calls are bounded to 60 seconds; a timeout reports unknown outcome.
+  A system-managed upgrade stages dependencies without starting or stopping
+  services, then stops the profile before the package manager and checks
+  readiness only after verified completion and profile commit.
+
+The Installer does not register privileged OS services or invent service
+commands. The provider owns supervision, endpoint security, service readiness
+and restart semantics. Declare the protocol only alongside a release that
+actually implements these guarantees.
+
 Real owner fragments are in [Yog-IDLE](https://github.com/F000NKKK/Yog-IDLE/tree/master/installer)
 and [Yog-Mod-Loader](https://github.com/F000NKKK/Yog-Mod-Loader/tree/master/installer).
 Each owning repository must keep its catalog and release packaging synchronized.

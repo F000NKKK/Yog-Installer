@@ -141,6 +141,11 @@ impl Ownership {
         instances
     }
 
+    /// Recorded selections only: lifecycle control must not guess ownership.
+    pub(crate) fn recorded(&self, product: &str) -> Option<&Selection> {
+        self.selections.get(product)
+    }
+
     pub fn needs_commit(&self, product: &str, selection: &Selection) -> bool {
         self.selections.get(product) != Some(selection)
     }

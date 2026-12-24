@@ -281,7 +281,14 @@ fn run(
             cargo_bin: cargo_bin(&RealSystem),
         };
         // The journal stays for a failure; success or cancellation clears it.
-        let outcome = engine::apply(&channel.catalog, &plan, mode, keep_downloads, &ctx);
+        let outcome = engine::apply_scoped(
+            &channel.catalog,
+            &plan,
+            mode,
+            keep_downloads,
+            &ctx,
+            &product,
+        );
         if journal.is_some() && outcome.as_ref().map_or_else(|e| e == CANCELLED, |_| true) {
             pending::clear(&home);
         }
@@ -539,7 +546,24 @@ fn upgrade_apt(
     else {
         let plan = planning.apt_upgrade(product_id, &package.version, expected.version());
         engine::validate_plan(catalog, &plan, home)?;
-        return apt::upgrade(product, release, expected, &package.version, cancel);
+        let sink = |_: Event| {};
+        let context = Context {
+            home,
+            cancel,
+            sink: &sink,
+            cargo_bin: cargo_bin(&RealSystem),
+        };
+        let empty = BTreeMap::new();
+        let hooks = yog_installer_core::lifecycle::Transition::prepare(
+            catalog,
+            product_id,
+            plan.profile_versions.as_ref().unwrap_or(&empty),
+            &plan.changes,
+            home,
+        )?;
+        hooks.stop(&context)?;
+        apt::upgrade(product, release, expected, &package.version, cancel)?;
+        return hooks.start(&context);
     };
     let sink = |_: Event| {};
     let context = Context {
@@ -551,11 +575,34 @@ fn upgrade_apt(
     // Run the target dependency plan without its ownership change. Any
     // failure or cancellation leaves the old package and its pins in place.
     engine::apply(catalog, &transition.stage, Mode::default(), false, &context)?;
-    transition.verify(&state.installed(catalog)?, &Ownership::read(home)?, false)?;
+    let staged = state.installed(catalog)?;
+    transition.verify(&staged, &Ownership::read(home)?, false)?;
+    let changes = vec![Change::Update {
+        id: product_id.into(),
+        from: package.version.clone(),
+        to: expected.version().into(),
+    }];
+    let target = overview::scope_versions(
+        catalog,
+        product_id,
+        transition.target_selection(),
+        &staged,
+        &changes,
+    );
+    let hooks = yog_installer_core::lifecycle::Transition::prepare_with_selection(
+        catalog,
+        product_id,
+        &target,
+        &changes,
+        Some(transition.target_selection()),
+        home,
+    )?;
+    hooks.stop(&context)?;
     cancel.check()?;
     apt::upgrade(product, release, expected, &package.version, cancel)?;
     let changed = transition.finish(&state.installed(catalog)?, &Ownership::read(home)?)?;
-    Ownership::commit(home, &changed)
+    Ownership::commit(home, &changed)?;
+    hooks.start(&context)
 }
 
 #[tauri::command]

@@ -8,5 +8,6 @@ pub mod channel_state;
 pub mod download;
 pub mod http;
 pub mod latest;
+pub mod lifecycle;
 pub(crate) mod registry;
 pub mod releases;

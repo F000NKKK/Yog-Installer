@@ -3,6 +3,7 @@
 
 use crate::install::{self, Context, Item, archive};
 use crate::plans::compat::Conflict;
+use crate::plans::lifecycle::Transition;
 use crate::plans::ownership::{Ownership, OwnershipChange};
 use crate::plans::progress::{CANCELLED, Event};
 use crate::plans::selection::Change;
@@ -78,17 +79,89 @@ pub fn apply(
     keep_downloads: bool,
     ctx: &Context,
 ) -> Result<(), String> {
+    apply_inner(catalog, plan, mode, keep_downloads, ctx, None)
+}
+
+/// Runs a transaction belonging to an explicitly selected product profile.
+pub fn apply_scoped(
+    catalog: &Catalog,
+    plan: &Plan,
+    mode: Mode,
+    keep_downloads: bool,
+    ctx: &Context,
+    product: &str,
+) -> Result<(), String> {
+    apply_inner(catalog, plan, mode, keep_downloads, ctx, Some(product))
+}
+
+fn apply_inner(
+    catalog: &Catalog,
+    plan: &Plan,
+    mode: Mode,
+    keep_downloads: bool,
+    ctx: &Context,
+    profile: Option<&str>,
+) -> Result<(), String> {
     ctx.sink.event(Event::Started {
         packages: plan.changes.len(),
         bytes: plan.download_size(catalog),
     });
-    let result = run(catalog, plan, mode, keep_downloads, ctx).and_then(|()| {
+    let result = (|| {
+        validate_plan(catalog, plan, ctx.home)?;
+        let has_lifecycle = catalog.components.iter().any(|c| c.lifecycle.is_some());
+        let transition = if !has_lifecycle {
+            // Preserve ordinary plan execution without imposing service-specific
+            // profile resolution on catalogs that declare no service lifecycle.
+            None
+        } else if let Some(product) = profile {
+            if plan
+                .ownership
+                .as_ref()
+                .is_some_and(|owner| owner.product != product)
+            {
+                return Err("The service profile does not match the installation plan.".into());
+            }
+            let empty = BTreeMap::new();
+            if plan.profile_versions.is_none()
+                && !plan
+                    .ownership
+                    .as_ref()
+                    .is_some_and(|owner| owner.selection.is_none())
+            {
+                return Err("The service profile has no resolved target.".into());
+            }
+            Some(Transition::prepare_with_selection(
+                catalog,
+                product,
+                plan.profile_versions.as_ref().unwrap_or(&empty),
+                &plan.changes,
+                plan.ownership
+                    .as_ref()
+                    .and_then(|owner| owner.selection.as_ref()),
+                ctx.home,
+            )?)
+        } else {
+            Transition::check_unscoped(catalog, &plan.changes, ctx.home)?;
+            None
+        };
+        run(
+            catalog,
+            plan,
+            mode,
+            keep_downloads,
+            ctx,
+            transition.as_ref(),
+        )?;
+
         if let Some(change) = &plan.ownership {
             ctx.cancel.check()?;
             Ownership::commit(ctx.home, change)?;
         }
+        if let Some(transition) = transition {
+            transition.start(ctx)?;
+        }
         Ok(())
-    });
+    })();
     let cancelled = result.as_ref().is_err_and(|e| e == CANCELLED);
     ctx.sink.event(Event::Finished {
         ok: result.is_ok(),
@@ -138,8 +211,8 @@ fn run(
     mode: Mode,
     keep_downloads: bool,
     ctx: &Context,
+    transition: Option<&Transition>,
 ) -> Result<(), String> {
-    validate_plan(catalog, plan, ctx.home)?;
     let mut downloads: BTreeMap<(String, String), PathBuf> = BTreeMap::new();
     if mode == Mode::DownloadAllThenInstall {
         for change in &plan.changes {
@@ -147,6 +220,11 @@ fn run(
                 downloads.insert(change.key(), path);
             }
         }
+    }
+    // Every stop is complete before streaming, staging or replacing files.
+    // In download-all mode a failed download has not stopped a service.
+    if let Some(transition) = transition {
+        transition.stop(ctx)?;
     }
     let file = ctx.home.components_file();
     let mut components = Components::read(&file)?;
@@ -392,6 +470,10 @@ mod tests {
         apply(&catalog, &plan, Mode::default(), false, &ctx).unwrap();
         let read = Ownership::read(&home).unwrap();
         assert!(!read.needs_commit("yog.idle", &selection));
+        // Existing callers without a resolved service profile remain valid
+        // when the catalog declares no lifecycle.
+        apply_scoped(&catalog, &plan, Mode::default(), false, &ctx, "yog.idle").unwrap();
+        assert_eq!(Ownership::read(&home).unwrap(), read);
         cancel.cancel();
         let remove = Plan {
             changes: vec![],
