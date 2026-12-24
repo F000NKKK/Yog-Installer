@@ -1029,6 +1029,30 @@ checked = ["yog.cli", "rust.toolchain"]
         }
     }
 
+    /// The published historical editors still use their original transport.
+    /// This test-only distinction must not become a production compatibility shim.
+    fn managed_lsp(tools: &NativeTools) -> bool {
+        crate::plans::compat::meets(&tools.cli.version, ">=0.62.0")
+    }
+
+    struct StopNativeService<'a> {
+        tools: &'a NativeTools,
+        home: &'a yog_home::Home,
+        product: &'a str,
+    }
+
+    impl Drop for StopNativeService<'_> {
+        fn drop(&mut self) {
+            if managed_lsp(self.tools) {
+                let _ = Command::new(self.tools.cli.path.as_ref().unwrap())
+                    .args(["services", "stop"])
+                    .env(yog_ids::env::HOME, self.home.root())
+                    .env("YOG_PRODUCT_ID", self.product)
+                    .output();
+            }
+        }
+    }
+
     fn exchange_installed_lsp(
         executable: &Path,
         product: &str,
@@ -1050,11 +1074,18 @@ checked = ["yog.cli", "rust.toolchain"]
             String::from_utf8_lossy(&cli.stdout).trim(),
             format!("yog {}", tools.cli.version)
         );
+        let _stop = StopNativeService {
+            tools,
+            home,
+            product,
+        };
         let (args, version): (&[&str], &str) = if let Some(analyzer) = &tools.analyzer {
-            (
-                &["--yog-profile-tool", "yog-script-analyzer"],
-                &analyzer.version,
-            )
+            let args = if managed_lsp(tools) {
+                &["--yog-profile-tool", "yog", "services", "lsp"][..]
+            } else {
+                &["--yog-profile-tool", "yog-script-analyzer"][..]
+            };
+            (args, &analyzer.version)
         } else {
             (&["--yog-profile-tool", "yog", "lsp"], &tools.cli.version)
         };
@@ -1162,7 +1193,14 @@ checked = ["yog.cli", "rust.toolchain"]
         };
         let fixtures = if tools.analyzer.is_some() {
             [
-                ("yog.idle", "2.10.0"),
+                (
+                    "yog.idle",
+                    if managed_lsp(&tools) {
+                        "2.11.0"
+                    } else {
+                        "2.10.0"
+                    },
+                ),
                 ("yog.idle.nightly", "nightly-20261224-000001"),
             ]
         } else {
@@ -1184,14 +1222,18 @@ checked = ["yog.cli", "rust.toolchain"]
         inventory.write(&home.components_file()).unwrap();
         bind_native_profiles(&catalog, &ctx, &inventory, &tools);
         for product in &inventory.installed {
+            let _stop = StopNativeService {
+                tools: &tools,
+                home: &home,
+                product: &product.id,
+            };
             if let Some(analyzer) = &tools.analyzer {
-                exchange_lsp(
-                    analyzer.path.as_ref().unwrap(),
-                    &[],
-                    &analyzer.version,
-                    &home,
-                    &product.id,
-                );
+                let (program, args): (&Path, &[&str]) = if managed_lsp(&tools) {
+                    (tools.cli.path.as_ref().unwrap(), &["services", "lsp"])
+                } else {
+                    (analyzer.path.as_ref().unwrap(), &[])
+                };
+                exchange_lsp(program, args, &analyzer.version, &home, &product.id);
             } else {
                 exchange_lsp(
                     tools.cli.path.as_ref().unwrap(),
