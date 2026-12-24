@@ -67,6 +67,8 @@ pub struct PlanView {
     /// Each component the selection makes, and why.
     reasons: BTreeMap<String, Why>,
     resolved_versions: BTreeMap<String, String>,
+    resolved_instances: BTreeMap<String, std::collections::BTreeSet<String>>,
+    derived_versions: BTreeMap<String, std::collections::BTreeSet<String>>,
     download_bytes: u64,
     conflicts: Vec<Conflict>,
     compatibility_error: Option<String>,
@@ -217,6 +219,14 @@ pub async fn plan(
             selection_changed: plan.ownership.is_some(),
             reasons,
             resolved_versions: plan.profile_versions.clone().unwrap_or_default(),
+            resolved_instances: plan.profile_instances.clone().unwrap_or_default(),
+            derived_versions: plan
+                .ownership
+                .as_ref()
+                .and_then(|own| own.selection.as_ref())
+                .unwrap_or(&selection)
+                .derived_versions
+                .clone(),
             download_bytes: plan.download_size(catalog),
             conflicts,
             compatibility_error,
@@ -406,6 +416,7 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
             rust_toolchains: Default::default(),
             compiler_conflicts: Vec::new(),
             profile_versions: None,
+            profile_instances: None,
             compatibility_releases: BTreeMap::new(),
             ownership: None,
         };
@@ -471,6 +482,7 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
                         rust_toolchains: Default::default(),
                         compiler_conflicts: Vec::new(),
                         profile_versions: None,
+                        profile_instances: None,
                         compatibility_releases: BTreeMap::new(),
                         ownership: Some(ownership),
                     },

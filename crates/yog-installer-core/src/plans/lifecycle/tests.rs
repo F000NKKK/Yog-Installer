@@ -190,6 +190,7 @@ fn plan(cli: &str, analyzer: &str) -> Plan {
         releases: BTreeMap::new(),
         rust_toolchains: BTreeMap::new(),
         compiler_conflicts: Vec::new(),
+        profile_instances: None,
         profile_versions: Some(
             [
                 (STABLE.into(), "1.0.0".into()),

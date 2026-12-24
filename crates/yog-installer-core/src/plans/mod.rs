@@ -10,4 +10,8 @@ pub mod overview;
 pub mod ownership;
 pub mod progress;
 pub mod selection;
+mod version_scoped;
 pub mod versioned;
+
+#[cfg(test)]
+mod version_scoped_tests;

@@ -2,6 +2,10 @@ import { isBackendMessage, messageText, t } from "substrate-platform-ui";
 import { ru } from "./ru";
 
 const FORMATTED_ERRORS = [
+  [/^(\S+) (\S+): exact release metadata is unavailable\.$/, "{component} {version}: exact release metadata is unavailable.", ["component", "version"]],
+  [/^(\S+) (\S+): release metadata is missing\.$/, "{component} {version}: release metadata is missing.", ["component", "version"]],
+  [/^(\S+) (\S+): exact dependencies do not match its catalog\.$/, "{component} {version}: exact dependencies do not match its catalog.", ["component", "version"]],
+  [/^Select at least one version of (\S+)\.$/, "Select at least one version of {component}.", ["component"]],
   [/^Could not read release compatibility metadata: ([\s\S]+)$/, "Could not read release compatibility metadata: {details}", ["details"]],
   [/^Release (\S+) (\S+) needs (\S+) ([\s\S]+) — selected (\S+)\.$/, "{component} {version} needs {needs} {requirement} — selected {found}.", ["component", "version", "needs", "requirement", "found"]],
   [/^Cargo component (\S+) (\S+) requires Rust (\S+) or newer; selected Rust (\S+)\.$/, "{component} {version} requires Rust {minimum} or newer; selected Rust {selected}.", ["component", "version", "minimum", "selected"]],

@@ -44,7 +44,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
   const resolvedVersions = Object.fromEntries(
     Object.entries(plan?.resolvedVersions ?? {}).map(([id, version]) => [id, [version]]),
   );
-  const displayedVersions = { ...resolvedVersions, ...(selection?.versions ?? {}) };
+  const displayedVersions = { ...resolvedVersions, ...(selection?.versions ?? {}), ...(plan?.resolvedInstances ?? {}) };
   const installing = product.installed === null;
   const ids = snapshot.productWorkloads.find(([id]) => id === product.id)?.[1] ?? [];
   const workloads = snapshot.workloads.filter((w) => ids.includes(w.id));
@@ -105,7 +105,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
           {error != null && <p className="yi-op-error">{installerError(error)}</p>}
           {plan?.compatibilityError && <p className="yi-op-error">{installerError(plan.compatibilityError)}</p>}
           {selection && page === "workloads" && <WorkloadsTab workloads={workloads} chosen={selection.workloads} onToggle={toggleWorkload} />}
-          {selection && page === "components" && <ComponentsTab components={snapshot.components} groups={snapshot.groups} reasons={reasons} onSet={setComponent} versions={displayedVersions} onSetVersion={setVersion} />}
+          {selection && page === "components" && <ComponentsTab components={snapshot.components} groups={snapshot.groups} reasons={reasons} onSet={setComponent} versions={displayedVersions} requiredVersions={plan?.derivedVersions ?? selection?.derivedVersions} onSetVersion={setVersion} />}
           {page === "languages" && <LanguagePacksTab />}
           {page === "locations" && (
             <LocationsTab home={snapshot.home} cache={snapshot.cache} keepDownloads={settings.keepDownloads} onKeepDownloads={(keepDownloads) => onSettings({ ...settings, keepDownloads })} />

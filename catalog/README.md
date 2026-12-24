@@ -199,3 +199,27 @@ is blocked for explicit handling rather than risking the old package.
 - When enabling a parallel backend, verify actual launch, build, discovery and
   removal of the selected versions, not only catalog parsing.
 - Follow the [2.0 readiness checklist](../docs/2.0-readiness.md).
+
+## Independently versioned bundles
+
+A parallel versioned GitHub or Git component may set
+`version_scoped_requirements = true`. All its declared dependencies must
+support parallel versions. Every selectable release must publish
+`yog-release.json` with an entry for the bundle containing an exact
+`=major.minor.patch` version for each catalog dependency, rather than a range.
+
+For example, selecting two versions of an illustrative SDK may bind compiler
+1.0.0 and 2.0.0, but both may bind analyzer 0.1.0. The planner unions the exact
+component instances, installs the analyzer once, and records the selections in
+the product's ownership receipt. Compatibility checks verify every selected
+bundle, not just the newest one. Removing a bundle does not remove any
+instance retained by another selected bundle or product. Derived pins are tracked
+separately from independently chosen versions and recalculated on changes, so
+obsolete automatically selected instances can be removed without deleting manual
+selections. The bundle archive
+can contain only its manifest, while dependency binaries occupy the ordinary
+shared, version-specific component locations.
+
+Missing metadata or non-exact dependencies reject the plan before any
+installation changes. Ordinary product-level compatibility rules still refer
+to the active component bindings; the bundle rule does not relax them.

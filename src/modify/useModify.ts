@@ -61,10 +61,15 @@ export function useModify(product: string) {
   const setVersion = (id: string, version: string, on: boolean, defaultVersion: string | null) =>
     setSelection((s) => {
       if (!s) return s;
-      const previous = s.versions?.[id] ?? (defaultVersion ? [defaultVersion] : []);
+      const previous = plan?.resolvedInstances?.[id] ?? s.versions?.[id] ?? (defaultVersion ? [defaultVersion] : []);
       const versions = on ? withId(previous, version) : without(previous, version);
       if (versions.length === 0) return s;
-      return { ...s, versions: { ...s.versions, [id]: versions } };
+      const derived = { ...(s.derivedVersions ?? {}), ...(plan?.derivedVersions ?? {}) };
+      if (derived[id]) {
+        derived[id] = without(derived[id], version);
+        if (!derived[id].length) delete derived[id];
+      }
+      return { ...s, versions: { ...s.versions, [id]: versions }, ...(s.derivedVersions || Object.keys(derived).length ? { derivedVersions: derived } : {}) };
     });
 
   return { selection, plan, reasons: lastReasons, error, toggleWorkload, setComponent, setVersion, replan: () => setRequest(n => n + 1) };

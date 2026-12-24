@@ -102,6 +102,7 @@ export interface Selection {
   unchecked: string[];
   checked: string[];
   versions: Record<string, string[]>;
+  derivedVersions?: Record<string, string[]>;
 }
 
 export type Change =
@@ -130,6 +131,8 @@ export interface PlanView {
   selectionChanged: boolean;
   reasons: Record<string, Why>;
   resolvedVersions?: Record<string, string>;
+  resolvedInstances?: Record<string, string[]>;
+  derivedVersions?: Record<string, string[]>;
   downloadBytes: number;
   conflicts: Conflict[];
   compatibilityError?: string | null;

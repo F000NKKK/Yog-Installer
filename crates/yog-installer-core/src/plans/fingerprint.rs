@@ -18,6 +18,8 @@ struct Preview<'a> {
     rust_toolchains: &'a std::collections::BTreeMap<String, String>,
     compiler_conflicts: &'a [super::compat::Conflict],
     profile_versions: &'a Option<std::collections::BTreeMap<String, String>>,
+    profile_instances:
+        &'a Option<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>,
     compatibility_releases: Vec<(&'a (String, String), &'a Release)>,
     ownership_change: &'a Option<OwnershipChange>,
 }
@@ -43,6 +45,7 @@ pub fn of(
         rust_toolchains: &plan.rust_toolchains,
         compiler_conflicts: &plan.compiler_conflicts,
         profile_versions: &plan.profile_versions,
+        profile_instances: &plan.profile_instances,
         compatibility_releases: plan.compatibility_releases.iter().collect(),
         ownership_change: &plan.ownership,
     };

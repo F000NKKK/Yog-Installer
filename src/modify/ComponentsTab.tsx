@@ -6,7 +6,7 @@ import { formatBytes } from "../format";
 import { clearable } from "./useModify";
 
 /** Individual components: searchable, by group, a checkbox each. */
-export function ComponentsTab({ components, groups, reasons, onSet, versions, onSetVersion }: { components: Component[]; groups: Group[]; reasons: Record<string, Why>; onSet: (id: string, on: boolean, why: Why | undefined) => void; versions: Record<string, string[]>; onSetVersion: (id: string, version: string, on: boolean, defaultVersion: string | null) => void }) {
+export function ComponentsTab({ components, groups, reasons, onSet, versions, requiredVersions, onSetVersion }: { components: Component[]; groups: Group[]; reasons: Record<string, Why>; onSet: (id: string, on: boolean, why: Why | undefined) => void; versions: Record<string, string[]>; requiredVersions?: Record<string, string[]>; onSetVersion: (id: string, version: string, on: boolean, defaultVersion: string | null) => void }) {
   const t = useT();
   const text = useCatalogText();
   const [query, setQuery] = useState("");
@@ -39,7 +39,7 @@ export function ComponentsTab({ components, groups, reasons, onSet, versions, on
                 </label>
                 {on && c.versions.length > 0 && <div className="yi-component-versions" aria-label={t("Component versions")}>
                   {c.versions.map((v) => <CheckField key={v.version} checked={chosen.includes(v.version)}
-                    disabled={chosen.includes(v.version) && chosen.length === 1}
+                    disabled={chosen.includes(v.version) && (chosen.length === 1 || requiredVersions?.[c.id]?.includes(v.version))}
                     onChange={(checked) => onSetVersion(c.id, v.version, checked, chosen[0] ?? c.latest ?? c.installed)}
                     label={<span>{v.version}{v.minimumRust && <span className="yi-component-meta"> · {t("Rust {version} or newer", { version: v.minimumRust })}</span>}{v.installed && <span className="yi-component-meta"> · {t("Installed")}</span>}</span>} />)}
                 </div>}

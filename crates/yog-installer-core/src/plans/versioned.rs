@@ -59,6 +59,17 @@ impl AptTransition {
                 return Err("A required component changed during the system-managed upgrade. Review the installed components and try again.".into());
             }
         }
+        for (id, versions) in self.stage.profile_instances.iter().flatten() {
+            if id != &self.product
+                && versions.iter().any(|version| {
+                    !installed
+                        .iter()
+                        .any(|f| &f.id == id && &f.version == version)
+                })
+            {
+                return Err("A required component changed during the system-managed upgrade. Review the installed components and try again.".into());
+            }
+        }
         Ok(())
     }
 
@@ -163,6 +174,21 @@ impl Planning<'_> {
         selection: &Selection,
         needs: &Needs,
     ) -> Result<(Plan, BTreeMap<String, Why>), String> {
+        self.build_with_release_metadata(
+            product,
+            selection,
+            needs,
+            crate::plans::overview::read_release_manifest,
+        )
+    }
+
+    pub(crate) fn build_with_release_metadata(
+        &self,
+        product: &str,
+        selection: &Selection,
+        needs: &Needs,
+        read: impl FnMut(&str, &crate::sources::releases::Asset) -> Result<ReleaseManifest, String>,
+    ) -> Result<(Plan, BTreeMap<String, Why>), String> {
         if self.catalog.product(product).is_none() {
             return Err("Product is not in the catalog.".into());
         }
@@ -179,6 +205,7 @@ impl Planning<'_> {
                 effective.checked.insert(id.clone());
             }
         }
+        let scoped_releases = super::version_scoped::expand(self, &mut effective, needs, read)?;
         let required = effective.reasons(self.catalog);
         reasons.extend(required);
         for id in needs.requires.keys() {
@@ -217,6 +244,7 @@ impl Planning<'_> {
             rust_toolchains: BTreeMap::new(),
             compiler_conflicts: Vec::new(),
             profile_versions: None,
+            profile_instances: None,
             compatibility_releases: BTreeMap::new(),
             ownership: None,
         };
@@ -269,6 +297,14 @@ impl Planning<'_> {
             &plan.changes,
         );
         crate::plans::overview::bind_profile(&mut plan, versions, self.newest, self.parallel);
+        plan.profile_instances = Some(crate::plans::overview::scope_instances(
+            self.catalog,
+            product,
+            &normal,
+            self.installed,
+            &plan.changes,
+        ));
+        plan.compatibility_releases.extend(scoped_releases);
         let external = Ownership::external_bindings(&normal, self.installed);
         if self.ownership.needs_commit(product, &normal)
             || self.ownership.external_changed(product, &external)
@@ -341,6 +377,12 @@ impl Planning<'_> {
                     .cloned()
                     .collect::<std::collections::BTreeSet<_>>();
                 if !compatible.is_empty() {
+                    if let Some(derived) = target.derived_versions.get(id) {
+                        selected.derived_versions.insert(
+                            id.clone(),
+                            derived.intersection(&compatible).cloned().collect(),
+                        );
+                    }
                     selected.versions.insert(id.clone(), compatible);
                 }
             }
@@ -364,6 +406,7 @@ impl Planning<'_> {
             .and_then(|own| own.selection)
             .unwrap_or(selected);
         target.checked.extend(normalized.checked);
+        target.derived_versions.extend(normalized.derived_versions);
         target.versions.extend(normalized.versions);
         // A removed old pin must not survive if the target selects a different version.
         for (id, version) in stage.profile_versions.iter().flatten() {
@@ -410,10 +453,20 @@ impl Planning<'_> {
             rust_toolchains: BTreeMap::new(),
             compiler_conflicts: Vec::new(),
             profile_versions: None,
+            profile_instances: None,
             compatibility_releases: BTreeMap::new(),
             ownership: None,
         };
         crate::plans::overview::bind_profile(&mut plan, versions, self.newest, self.parallel);
+        let instances = crate::plans::overview::scope_instances(
+            self.catalog,
+            product,
+            &selection,
+            self.installed,
+            &plan.changes,
+        );
+        super::version_scoped::bind_retained(self, &mut plan, &instances);
+        plan.profile_instances = Some(instances);
         plan
     }
 

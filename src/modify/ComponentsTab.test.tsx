@@ -28,4 +28,13 @@ describe("independently versioned components", () => {
     expect(html).toContain("1.0.0");
     expect(html.match(/checked=""/g)).toHaveLength(3);
   });
+  it("locks only the versions derived from a selected SDK", () => {
+    const html = renderToStaticMarkup(<ComponentsTab components={[component]} groups={[{ id: "sdk", name: "SDKs" }]}
+      reasons={{ [component.id]: { kind: "chosen" } }} onSet={() => {}}
+      versions={{ [component.id]: ["1.0.0", "2.0.0"] }}
+      requiredVersions={{ [component.id]: ["1.0.0"] }} onSetVersion={() => {}} />);
+    expect(html.match(/checked=""/g)).toHaveLength(3);
+    expect(html.match(/disabled=""/g)).toHaveLength(1);
+  });
+
 });

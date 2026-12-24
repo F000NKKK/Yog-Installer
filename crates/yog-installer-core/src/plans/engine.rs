@@ -34,6 +34,8 @@ pub struct Plan {
     pub compiler_conflicts: Vec<Conflict>,
     /// Effective runtime bindings of the product being modified, not the global inventory.
     pub profile_versions: Option<BTreeMap<String, String>>,
+    /// All selected instances, including older component pins used by versioned bundles.
+    pub profile_instances: Option<BTreeMap<String, std::collections::BTreeSet<String>>>,
     pub compatibility_releases: BTreeMap<(String, String), Release>,
     pub ownership: Option<OwnershipChange>,
 }
@@ -458,6 +460,7 @@ mod tests {
             rust_toolchains: BTreeMap::new(),
             compiler_conflicts: Vec::new(),
             profile_versions: None,
+            profile_instances: None,
             compatibility_releases: BTreeMap::new(),
             ownership: Some(OwnershipChange {
                 product: "yog.idle".into(),
@@ -479,6 +482,7 @@ mod tests {
             rust_toolchains: BTreeMap::new(),
             compiler_conflicts: Vec::new(),
             profile_versions: None,
+            profile_instances: None,
             compatibility_releases: BTreeMap::new(),
             ownership: Some(OwnershipChange {
                 product: "yog.idle".into(),
@@ -782,6 +786,7 @@ mod native_package_tests {
             rust_toolchains: BTreeMap::new(),
             compiler_conflicts: Vec::new(),
             profile_versions: Some(BTreeMap::new()),
+            profile_instances: None,
             compatibility_releases: BTreeMap::new(),
             ownership: None,
         }

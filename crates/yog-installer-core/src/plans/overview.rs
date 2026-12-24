@@ -243,7 +243,11 @@ pub(crate) fn conflicts_with(
         let Some(item) = crate::plans::engine::item(catalog, id) else {
             continue;
         };
-        if versions.get(id) != Some(&release.version) {
+        if versions.get(id) != Some(&release.version)
+            || catalog
+                .component(id)
+                .is_some_and(|component| component.version_scoped_requirements)
+        {
             continue;
         }
         if let Some(manifest) = release.asset(RELEASE_MANIFEST) {
@@ -264,6 +268,7 @@ pub(crate) fn conflicts_with(
         .map(|((id, version), needs)| (id, version, needs))
         .collect();
     conflicts.extend(crate::plans::compat::check(&chosen, versions));
+    conflicts.extend(super::version_scoped::conflicts(catalog, plan, read)?);
     Ok(conflicts)
 }
 
@@ -354,6 +359,18 @@ pub fn scope_versions(
     installed: &[Found],
     changes: &[Change],
 ) -> BTreeMap<String, String> {
+    newest_instances(scope_instances(
+        catalog, product, selection, installed, changes,
+    ))
+}
+
+pub(crate) fn scope_instances(
+    catalog: &Catalog,
+    product: &str,
+    selection: &crate::plans::selection::Selection,
+    installed: &[Found],
+    changes: &[Change],
+) -> BTreeMap<String, std::collections::BTreeSet<String>> {
     let wanted = selection.components(catalog);
     let mut instances = effective_instances(installed, changes);
     instances.retain(|id, versions| {
@@ -365,7 +382,7 @@ pub fn scope_versions(
         }
         !versions.is_empty()
     });
-    newest_instances(instances)
+    instances
 }
 
 #[cfg(test)]

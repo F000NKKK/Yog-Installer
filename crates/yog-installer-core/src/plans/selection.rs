@@ -19,6 +19,10 @@ pub struct Selection {
     #[serde(default)]
     #[data(default)]
     pub versions: BTreeMap<String, BTreeSet<String>>,
+    /// Pins brought by selected bundles, rather than chosen independently.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[data(default)]
+    pub derived_versions: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Selection {

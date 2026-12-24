@@ -211,6 +211,7 @@ fn plan(product: &str, tools: &[(&str, &str)]) -> Plan {
         rust_toolchains: BTreeMap::new(),
         compiler_conflicts: Vec::new(),
         profile_versions: Some(profile),
+        profile_instances: None,
         compatibility_releases: BTreeMap::new(),
         ownership: Some(OwnershipChange {
             product: product.into(),

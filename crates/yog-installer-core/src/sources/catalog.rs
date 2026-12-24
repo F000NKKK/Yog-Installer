@@ -280,6 +280,9 @@ pub struct Component {
     /// Keep independently installed versions side by side rather than replacing them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub parallel_versions: bool,
+    /// Each selected instance supplies exact independent dependency versions.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub version_scoped_requirements: bool,
     /// Additional exact Rustup channels supported by this toolchain family.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub supported_toolchains: Vec<String>,
@@ -558,6 +561,22 @@ impl Catalog {
                 && !probe.valid()
             {
                 return Err(format!("catalog: {id} has an invalid verification probe"));
+            }
+        }
+        for component in &self.components {
+            if component.version_scoped_requirements
+                && (!component.parallel_versions
+                    || !matches!(component.source, Source::Github { .. } | Source::Git { .. })
+                    || component.requires.is_empty()
+                    || component
+                        .requires
+                        .iter()
+                        .any(|id| !self.component(id).is_some_and(|c| c.parallel_versions)))
+            {
+                return Err(format!(
+                    "catalog: {} has invalid version-scoped dependencies",
+                    component.id
+                ));
             }
         }
         for component in &self.components {
