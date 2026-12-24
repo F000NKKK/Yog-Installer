@@ -20,6 +20,8 @@ jobs:
         working-directory: yog/Yog-Installer
         run: |
           bash .github/scripts/test-release.sh
+          bash .github/scripts/test-upload-macos-bundle.sh
+          python3 .github/scripts/test-macos-bundle.py
           bash .github/scripts/test-published-editor-packages-fixtures.sh
       - uses: actions/checkout@v7
         with:
@@ -91,21 +93,75 @@ jobs:
           cargo install --debug --locked --version 0.60.0 --root "$RUNNER_TEMP/yog-native-cli" yog-cli
           YOG_NATIVE_CLI="$RUNNER_TEMP/yog-native-cli/bin/yog" bash .github/scripts/test-published-editor-packages.sh v2.9.0 nightly-20261223-092102 18b0cccb3ff36b01a6a7ca6f158606c85f4d1d83
 
-  # Cross-build real binaries and test targets, but do not attempt to run them
-  # on Linux. Native Windows/macOS tests are mandatory in the release build.
+  # Windows is verified on native MSVC/Windows, not through cargo-xwin.
+  windows:
+    name: Native Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: yog/Yog-Installer
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: F000NKKK/Substrate-Platform
+          ref: 9e60068e45cafcb235dccd8d43308d0a940cb338 # Substrate Platform 0.7.0
+          path: Substrate-Platform
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.0'
+          components: rustfmt, clippy
+      - name: Substrate UI dependencies
+        working-directory: Substrate-Platform/ui
+        run: npm ci
+      - name: Verify the native Windows frontend
+        working-directory: yog/Yog-Installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test .github/scripts/check-tauri-versions.node.mjs
+          node .github/scripts/check-tauri-versions.mjs
+          npm ci
+          npm test
+          npm run build
+      - name: Build, test and lint native Windows MSVC binaries
+        working-directory: yog/Yog-Installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc -vV | grep -Fx "host: x86_64-pc-windows-msvc"
+          cargo fmt --all --check
+          cargo build --locked --workspace --all-targets --all-features --features tauri/custom-protocol
+          test -s target/debug/yog-installer.exe
+          cargo test --locked -p yog-installer-core
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - uses: actions/checkout@v7
+        with:
+          repository: F000NKKK/Yog-Mod-Loader
+          ref: 31d1ea07a7cfb1c1326bf35dde800f2b7e53afa0
+          path: managed-loader
+          persist-credentials: false
+      - name: Build exact managed service candidate on Windows
+        working-directory: managed-loader/rust
+        run: cargo build --locked -p yog-cli -p yog-script-analyzer -p yog-script-generator -p yog-script-compiler --bins
+      - name: Managed services through isolated Installer profiles on Windows
+        working-directory: yog/Yog-Installer
+        env:
+          YOG_NATIVE_WORKER_BIN: ${{ github.workspace }}/managed-loader/rust/target/debug
+        run: cargo test --locked -p yog-installer-core --test managed_services -- --ignored --nocapture
+
+  # Cross-build macOS binaries and test targets; never run them on Linux.
   cross:
     name: Cross / ${{ matrix.target }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: aarch64-apple-darwin
-            driver: zig
-          - target: x86_64-apple-darwin
-            driver: zig
-          - target: x86_64-pc-windows-msvc
-            driver: xwin
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -129,22 +185,28 @@ jobs:
           npm ci
           npm run build
       - name: Cross-build macOS with Zig and the pinned SDK image
-        if: matrix.driver == 'zig'
         env:
           TARGET: ${{ matrix.target }}
           # Official rust-cross 0.25 linux/amd64 image, including SDKROOT.
           ZIGBUILD_IMAGE: ghcr.io/rust-cross/cargo-zigbuild:0.25@sha256:52e1870b18b68899f7e333d56785f404569c6b22356aa1c48a87c629bd31a7c1
         run: |
           set -euo pipefail
+          case "$TARGET" in
+            aarch64-*) arch=arm64 ;;
+            x86_64-*) arch=x86_64 ;;
+            *) exit 2 ;;
+          esac
+          export MACOSX_DEPLOYMENT_TARGET=$(cd yog/Yog-Installer && python3 .github/scripts/macos-bundle.py --minimum "$arch")
           docker run --rm --platform linux/amd64 \
             -v "$GITHUB_WORKSPACE:/io" -w /io/yog/Yog-Installer \
-            -e TARGET -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_INCREMENTAL=0 \
+            -e TARGET -e MACOSX_DEPLOYMENT_TARGET -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_INCREMENTAL=0 \
+            -e RUSTFLAGS="-Clink-arg=-Wl,-headerpad,0x1000" \
             "$ZIGBUILD_IMAGE" bash -euc '
               rustup toolchain install 1.100.0 --profile minimal
               rustup target add --toolchain 1.100.0 "$TARGET"
               test -d "$SDKROOT"
               zig version
-              cargo +1.100.0 zigbuild --locked --workspace --all-targets --all-features --target "$TARGET"
+              cargo +1.100.0 zigbuild --locked --workspace --all-targets --all-features --features tauri/custom-protocol --target "$TARGET"
             '
           binary="yog/Yog-Installer/target/$TARGET/debug/yog-installer"
           test -s "$binary"
@@ -153,23 +215,36 @@ jobs:
             x86_64-apple-darwin) file "$binary" | grep -E "Mach-O.*x86_64" ;;
             *) exit 2 ;;
           esac
-      - name: Install Windows MSVC cross toolchain
-        if: matrix.driver == 'xwin'
+      - name: Preserve the cross-built macOS executable for package verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.target }}
+          path: yog/Yog-Installer/target/${{ matrix.target }}/debug/yog-installer
+          if-no-files-found: error
+
+  macos-bundle:
+    name: Universal macOS package integrity (Linux)
+    needs: cross
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-x86_64-apple-darwin
+          path: cross/intel
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-aarch64-apple-darwin
+          path: cross/apple
+      - name: Sign and validate the cross-built application
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y clang lld llvm
-          rustup toolchain install 1.100.0 --profile minimal --component llvm-tools
-          rustup target add --toolchain 1.100.0 x86_64-pc-windows-msvc
-          cargo +1.100.0 install --locked --version 0.25.0 cargo-xwin
-      - name: Cross-build Windows MSVC with cargo-xwin
-        if: matrix.driver == 'xwin'
-        working-directory: yog/Yog-Installer
-        env:
-          TARGET: ${{ matrix.target }}
-          CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_INCREMENTAL: "0"
-          XWIN_ARCH: "x86_64"
-        run: |
-          cargo +1.100.0 xwin build --locked --workspace --all-targets --all-features --target "$TARGET"
-          test -s "target/$TARGET/debug/yog-installer.exe"
-          file "target/$TARGET/debug/yog-installer.exe" | grep "PE32+"
+          sudo apt-get install -y llvm
+          bash .github/scripts/install-macos-signing-tool.sh "$RUNNER_TEMP/rcodesign"
+          python3 .github/scripts/macos-bundle.py \
+            --intel cross/intel/yog-installer --apple cross/apple/yog-installer \
+            --signer "$RUNNER_TEMP/rcodesign/rcodesign" --output "$RUNNER_TEMP/macos-verify"
+          python3 .github/scripts/test-macos-bundle.py --archive "$RUNNER_TEMP/macos-verify/Yog.Installer_universal.app.tar.gz"

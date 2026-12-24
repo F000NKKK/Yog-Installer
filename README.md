@@ -49,6 +49,8 @@ Use Node.js 22, Rust 1.100.0 and your platform's Tauri system dependencies. Use 
 
 Rust crates are resolved from crates.io; the Substrate Platform 0.7.0 UI checkout remains a local source dependency.
 
+For the universal macOS package and native build fallback, see [macOS release packaging](docs/macos-packaging.md).
+
 <details>
 <summary>Checkout layout and commands</summary>
 

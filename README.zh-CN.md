@@ -49,6 +49,8 @@
 
 Rust crate 通过 crates.io 获取；Substrate Platform 0.7.0 的 UI 使用本地源码依赖。
 
+macOS 通用包和原生构建备用方案请参阅 [macOS 发布打包](docs/zh-CN/macos-packaging.md)。
+
 <details>
 <summary>目录结构和命令</summary>
 

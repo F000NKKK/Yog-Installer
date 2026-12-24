@@ -1,4 +1,4 @@
-# Builds Yog Installer for Linux, Windows and macOS and attaches the packages
+# Builds native Linux/Windows and cross-compiled universal macOS packages
 # — and the catalog, the channel installers already out there refresh from —
 # to the release of the pushed tag (v0.1.0, …). Substrate-Platform is
 # checked out beside `yog/`, as on a
@@ -53,8 +53,6 @@ jobs:
             args: ""
           - os: windows-latest
             args: ""
-          - os: macos-latest
-            args: "--target universal-apple-darwin"
     runs-on: ${{ matrix.os }}
     steps:
       # The Yog repositories in `yog/`, Substrate-Platform beside it: the
@@ -84,7 +82,6 @@ jobs:
         shell: bash
         run: |
           rustup show active-toolchain || rustup toolchain install
-          if [ "$RUNNER_OS" = macOS ]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
 
       - name: Substrate's UI packages
         working-directory: Substrate-Platform/ui
@@ -98,8 +95,8 @@ jobs:
         working-directory: yog/Yog-Installer
         run: node .github/scripts/check-tauri-versions.mjs
 
-      # Verification used Linux-hosted cross builds; a real Windows/macOS
-      # runner must pass its native tests before its release bundle is made.
+      # Windows remains native. macOS is cross-built and structurally
+      # verified in the separate Linux job, not native-tested.
       - name: Native platform tests and lint before packaging
         if: runner.os != 'Linux'
         working-directory: yog/Yog-Installer
@@ -120,8 +117,85 @@ jobs:
           releaseId: ${{ needs.release.outputs.release_id }}
           args: ${{ matrix.args }}
 
+  macos:
+    name: Universal macOS bundle (Linux cross-build)
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.source_sha }}
+          path: yog/Yog-Installer
+      - uses: actions/checkout@v7
+        with:
+          repository: F000NKKK/Substrate-Platform
+          ref: 9e60068e45cafcb235dccd8d43308d0a940cb338 # Substrate Platform 0.7.0
+          path: Substrate-Platform
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Substrate UI dependencies
+        working-directory: Substrate-Platform/ui
+        run: npm ci
+      - name: Embed the production frontend
+        working-directory: yog/Yog-Installer
+        run: |
+          npm ci
+          node .github/scripts/check-tauri-versions.mjs
+          npm run build
+      - name: Build both release Mach-O executables
+        env:
+          # Same pinned SDK image as Verify; no macOS runner.
+          ZIGBUILD_IMAGE: ghcr.io/rust-cross/cargo-zigbuild:0.25@sha256:52e1870b18b68899f7e333d56785f404569c6b22356aa1c48a87c629bd31a7c1
+        run: |
+          set -euo pipefail
+          export MAC_MIN_INTEL=$(cd yog/Yog-Installer && python3 .github/scripts/macos-bundle.py --minimum x86_64)
+          export MAC_MIN_ARM=$(cd yog/Yog-Installer && python3 .github/scripts/macos-bundle.py --minimum arm64)
+          docker run --rm --platform linux/amd64 \
+            -v "$GITHUB_WORKSPACE:/io" -w /io/yog/Yog-Installer \
+            -e CARGO_INCREMENTAL=0 -e MAC_MIN_INTEL -e MAC_MIN_ARM \
+            "$ZIGBUILD_IMAGE" bash -euc '
+              rustup toolchain install 1.100.0 --profile minimal
+              rustup target add --toolchain 1.100.0 x86_64-apple-darwin aarch64-apple-darwin
+              test -d "$SDKROOT"
+              zig version
+              for target in x86_64-apple-darwin aarch64-apple-darwin; do
+                case "$target" in
+                  x86_64-*) minimum="$MAC_MIN_INTEL" ;;
+                  aarch64-*) minimum="$MAC_MIN_ARM" ;;
+                  *) exit 2 ;;
+                esac
+                # A non-dev Tauri build must use custom-protocol to embed dist.
+                MACOSX_DEPLOYMENT_TARGET="$minimum" RUSTFLAGS="-Clink-arg=-Wl,-headerpad,0x1000" cargo +1.100.0 zigbuild --locked \
+                  --release -p yog-installer --bin yog-installer --features tauri/custom-protocol --target "$target"
+                test -s "target/$target/release/yog-installer"
+              done
+            '
+      - name: Merge, ad-hoc sign and validate the app archive
+        working-directory: yog/Yog-Installer
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y llvm
+          bash .github/scripts/install-macos-signing-tool.sh "$RUNNER_TEMP/rcodesign"
+          python3 .github/scripts/macos-bundle.py \
+            --intel target/x86_64-apple-darwin/release/yog-installer \
+            --apple target/aarch64-apple-darwin/release/yog-installer \
+            --signer "$RUNNER_TEMP/rcodesign/rcodesign" --output "$RUNNER_TEMP/macos-release"
+      - name: Attach the validated archive to the exact release draft
+        working-directory: yog/Yog-Installer
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          SOURCE_SHA: ${{ needs.release.outputs.source_sha }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
+        run: bash .github/scripts/upload-macos-bundle.sh "$RUNNER_TEMP/macos-release"
+
   catalog:
-    needs: [release, build]
+    needs: [release, build, macos]
     permissions:
       contents: write
     runs-on: ubuntu-22.04
@@ -151,7 +225,7 @@ jobs:
           fi
 
   publish:
-    needs: [release, build, catalog]
+    needs: [release, build, macos, catalog]
     runs-on: ubuntu-22.04
     permissions:
       contents: write

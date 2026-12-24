@@ -212,3 +212,6 @@ Visual Studio Installer, piece for piece:
   Install/Modify button.
 - Self-update first: when a newer Installer is out, it updates itself before
   anything else, like VS Installer.
+
+For the Linux-hosted universal macOS release packaging and native fallback, see
+[macOS release packaging](macos-packaging.md).
