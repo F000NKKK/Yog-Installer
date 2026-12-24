@@ -15,12 +15,14 @@ export function useModify(product: string) {
   const plan = planned?.product === product && planned.selection === selection && planned.request === request ? planned.value : null;
   const [error, setError] = useState<unknown>(null);
   const [lastReasons, setLastReasons] = useState<Record<string, Why>>({});
+  const [lastSupport, setLastSupport] = useState<Record<string, string> | null>(null);
 
   useEffect(() => {
     let current = true;
     setSelection(null);
     setPlanned(null);
     setLastReasons({});
+    setLastSupport(null);
     api.selectionOf(product).then(
       (s) => { if (current) setSelection(s); },
       (e) => { if (current) setError(e); },
@@ -38,6 +40,7 @@ export function useModify(product: string) {
           if (!current) return;
           setPlanned({ product, selection, request, value: p });
           setLastReasons(p.reasons);
+          setLastSupport(p.supportedComponents ?? null);
           setError(null);
         },
         (e) => { if (current) setError(e); },
@@ -72,7 +75,7 @@ export function useModify(product: string) {
       return { ...s, versions: { ...s.versions, [id]: versions }, ...(s.derivedVersions || Object.keys(derived).length ? { derivedVersions: derived } : {}) };
     });
 
-  return { selection, plan, reasons: lastReasons, error, toggleWorkload, setComponent, setVersion, replan: () => setRequest(n => n + 1) };
+  return { selection, plan, reasons: lastReasons, supportedComponents: lastSupport, error, toggleWorkload, setComponent, setVersion, replan: () => setRequest(n => n + 1) };
 }
 
 /** Whether a component in for `why` can be cleared by hand. */

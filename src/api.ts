@@ -131,6 +131,7 @@ export interface PlanView {
   selectionChanged: boolean;
   reasons: Record<string, Why>;
   resolvedVersions?: Record<string, string>;
+  supportedComponents?: Record<string, string> | null;
   resolvedInstances?: Record<string, string[]>;
   derivedVersions?: Record<string, string[]>;
   downloadBytes: number;

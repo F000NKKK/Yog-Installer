@@ -36,6 +36,8 @@ pub struct Plan {
     pub profile_versions: Option<BTreeMap<String, String>>,
     /// All selected instances, including older component pins used by versioned bundles.
     pub profile_instances: Option<BTreeMap<String, std::collections::BTreeSet<String>>>,
+    /// Optional release-owned list of supported components and versions.
+    pub supported_components: Option<BTreeMap<String, String>>,
     pub compatibility_releases: BTreeMap<(String, String), Release>,
     pub ownership: Option<OwnershipChange>,
 }
@@ -461,6 +463,7 @@ mod tests {
             compiler_conflicts: Vec::new(),
             profile_versions: None,
             profile_instances: None,
+            supported_components: None,
             compatibility_releases: BTreeMap::new(),
             ownership: Some(OwnershipChange {
                 product: "yog.idle".into(),
@@ -483,6 +486,7 @@ mod tests {
             compiler_conflicts: Vec::new(),
             profile_versions: None,
             profile_instances: None,
+            supported_components: None,
             compatibility_releases: BTreeMap::new(),
             ownership: Some(OwnershipChange {
                 product: "yog.idle".into(),
@@ -787,6 +791,7 @@ mod native_package_tests {
             compiler_conflicts: Vec::new(),
             profile_versions: Some(BTreeMap::new()),
             profile_instances: None,
+            supported_components: None,
             compatibility_releases: BTreeMap::new(),
             ownership: None,
         }

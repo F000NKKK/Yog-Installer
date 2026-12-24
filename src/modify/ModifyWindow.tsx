@@ -40,11 +40,12 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
     return item ? text(item, "name") : id;
   };
   const [page, setPage] = useState<Page>("workloads");
-  const { selection, plan, reasons, error, toggleWorkload, setComponent, setVersion, replan } = useModify(product.id);
+  const { selection, plan, reasons, supportedComponents, error, toggleWorkload, setComponent, setVersion, replan } = useModify(product.id);
   const resolvedVersions = Object.fromEntries(
     Object.entries(plan?.resolvedVersions ?? {}).map(([id, version]) => [id, [version]]),
   );
   const displayedVersions = { ...resolvedVersions, ...(selection?.versions ?? {}), ...(plan?.resolvedInstances ?? {}) };
+  const visibleComponents = snapshot.components.filter(component => !supportedComponents || component.id in supportedComponents || component.id in reasons);
   const installing = product.installed === null;
   const ids = snapshot.productWorkloads.find(([id]) => id === product.id)?.[1] ?? [];
   const workloads = snapshot.workloads.filter((w) => ids.includes(w.id));
@@ -105,7 +106,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
           {error != null && <p className="yi-op-error">{installerError(error)}</p>}
           {plan?.compatibilityError && <p className="yi-op-error">{installerError(plan.compatibilityError)}</p>}
           {selection && page === "workloads" && <WorkloadsTab workloads={workloads} chosen={selection.workloads} onToggle={toggleWorkload} />}
-          {selection && page === "components" && <ComponentsTab components={snapshot.components} groups={snapshot.groups} reasons={reasons} onSet={setComponent} versions={displayedVersions} requiredVersions={plan?.derivedVersions ?? selection?.derivedVersions} onSetVersion={setVersion} />}
+          {selection && page === "components" && <ComponentsTab components={visibleComponents} groups={snapshot.groups} reasons={reasons} onSet={setComponent} versions={displayedVersions} requiredVersions={plan?.derivedVersions ?? selection?.derivedVersions} onSetVersion={setVersion} />}
           {page === "languages" && <LanguagePacksTab />}
           {page === "locations" && (
             <LocationsTab home={snapshot.home} cache={snapshot.cache} keepDownloads={settings.keepDownloads} onKeepDownloads={(keepDownloads) => onSettings({ ...settings, keepDownloads })} />
@@ -117,7 +118,9 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
         <div className="yi-conflicts">
           {plan.conflicts.map((c) => (
             <div key={`${c.component}-${c.version}-${c.needs}`}>
-              {t("{component} {version} needs {needs} {requirement} — {found}.", {
+              {c.requirement === "not supported" ? t("{component} {version} does not support {needs} {found}.", {
+                component: displayName(c.component), version: c.version, needs: displayName(c.needs), found: c.found ?? "",
+              }) : t("{component} {version} needs {needs} {requirement} — {found}.", {
                 component: displayName(c.component),
                 version: c.version,
                 needs: displayName(c.needs),

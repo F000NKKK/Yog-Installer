@@ -15,3 +15,6 @@ pub mod versioned;
 
 #[cfg(test)]
 mod version_scoped_tests;
+
+#[cfg(test)]
+mod release_support_tests;

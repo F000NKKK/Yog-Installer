@@ -46,7 +46,7 @@ pub(super) fn expand(
         let versions = selection
             .versions
             .entry(id.clone())
-            .or_insert_with(|| latest(planning, &id, active.requires.get(&id).map(String::as_str)));
+            .or_insert_with(|| latest(planning, &id, active.selection_requirement(&id).as_deref()));
         if versions.is_empty() {
             return Err(format!("Select at least one version of {id}."));
         }

@@ -223,3 +223,30 @@ shared, version-specific component locations.
 Missing metadata or non-exact dependencies reject the plan before any
 installation changes. Ordinary product-level compatibility rules still refer
 to the active component bindings; the bundle rule does not relax them.
+
+## Release-specific supported components
+
+A product release may additionally declare a `supports` object in its
+`yog-release.json`. This is the release's allowlist of optional component
+IDs and supported version requirements. Mandatory `requires` are implicitly
+supported; both can be specified when a release has a narrower active default
+than the versions it can use side by side. For example:
+
+```json
+{
+  "requires": { "example.cli": ">=1.2.0, <2.0.0" },
+  "supports": {
+    "example.cli": ">=1.0.0, <2.0.0",
+    "example.analyzer": ">=1.1.0, <2.0.0",
+    "example.documentation": "*"
+  }
+}
+```
+
+Supported optional entries are not automatically installed. The default
+version is selected within its supported range, and explicit out-of-range
+or unsupported selections are reported before modification. Every selected
+instance is checked, not just the newest version. The special `*` value
+allows all provider versions, including prerelease identifiers. Omitting
+`supports` retains the historical requirement-only contract; declaring it
+makes entries absent from the allowlist unavailable for new selections.

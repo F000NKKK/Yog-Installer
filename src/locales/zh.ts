@@ -67,6 +67,7 @@ export const zh = {
   "Total download": "下载总量",
   "Install while downloading": "边下载边安装",
   "Download all, then install": "全部下载后再安装",
+  "{component} {version} does not support {needs} {found}.": "{component} {version} 不支持 {needs} {found}。",
   "{component} {version} needs {needs} {requirement} — {found}.": "{component} {version} 需要 {needs} {requirement}；{found}。",
   "there will be {version}": "将安装 {version}",
   "it won't be installed": "不会安装",

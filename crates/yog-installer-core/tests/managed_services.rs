@@ -212,6 +212,7 @@ fn plan(product: &str, tools: &[(&str, &str)]) -> Plan {
         compiler_conflicts: Vec::new(),
         profile_versions: Some(profile),
         profile_instances: None,
+        supported_components: None,
         compatibility_releases: BTreeMap::new(),
         ownership: Some(OwnershipChange {
             product: product.into(),

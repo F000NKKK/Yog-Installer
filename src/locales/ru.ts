@@ -73,6 +73,7 @@ export const ru = {
   "Total download": "Всего скачать",
   "Install while downloading": "Установка во время скачивания",
   "Download all, then install": "Скачать все, а затем установить",
+  "{component} {version} does not support {needs} {found}.": "{component} {version} не поддерживает {needs} {found}.",
   "{component} {version} needs {needs} {requirement} — {found}.": "{component} {version} требует {needs} {requirement} — {found}.",
   "there will be {version}": "будет {version}",
   "it won't be installed": "он не будет установлен",

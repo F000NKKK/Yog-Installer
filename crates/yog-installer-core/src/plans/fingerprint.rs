@@ -20,6 +20,7 @@ struct Preview<'a> {
     profile_versions: &'a Option<std::collections::BTreeMap<String, String>>,
     profile_instances:
         &'a Option<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>,
+    supported_components: &'a Option<std::collections::BTreeMap<String, String>>,
     compatibility_releases: Vec<(&'a (String, String), &'a Release)>,
     ownership_change: &'a Option<OwnershipChange>,
 }
@@ -46,6 +47,7 @@ pub fn of(
         compiler_conflicts: &plan.compiler_conflicts,
         profile_versions: &plan.profile_versions,
         profile_instances: &plan.profile_instances,
+        supported_components: &plan.supported_components,
         compatibility_releases: plan.compatibility_releases.iter().collect(),
         ownership_change: &plan.ownership,
     };

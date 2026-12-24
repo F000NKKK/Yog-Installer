@@ -67,6 +67,7 @@ pub struct PlanView {
     /// Each component the selection makes, and why.
     reasons: BTreeMap<String, Why>,
     resolved_versions: BTreeMap<String, String>,
+    supported_components: Option<BTreeMap<String, String>>,
     resolved_instances: BTreeMap<String, std::collections::BTreeSet<String>>,
     derived_versions: BTreeMap<String, std::collections::BTreeSet<String>>,
     download_bytes: u64,
@@ -219,6 +220,7 @@ pub async fn plan(
             selection_changed: plan.ownership.is_some(),
             reasons,
             resolved_versions: plan.profile_versions.clone().unwrap_or_default(),
+            supported_components: plan.supported_components.clone(),
             resolved_instances: plan.profile_instances.clone().unwrap_or_default(),
             derived_versions: plan
                 .ownership
@@ -417,6 +419,7 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
             compiler_conflicts: Vec::new(),
             profile_versions: None,
             profile_instances: None,
+            supported_components: None,
             compatibility_releases: BTreeMap::new(),
             ownership: None,
         };
@@ -483,6 +486,7 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
                         compiler_conflicts: Vec::new(),
                         profile_versions: None,
                         profile_instances: None,
+                        supported_components: None,
                         compatibility_releases: BTreeMap::new(),
                         ownership: Some(ownership),
                     },

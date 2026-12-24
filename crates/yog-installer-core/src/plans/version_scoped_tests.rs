@@ -90,6 +90,7 @@ fn descriptor(repo: &str, asset: &Asset) -> Result<ReleaseManifest, String> {
                     ("analyzer".into(), "=0.1.0".into()),
                 ]
                 .into(),
+                ..Default::default()
             },
         )]
         .into(),

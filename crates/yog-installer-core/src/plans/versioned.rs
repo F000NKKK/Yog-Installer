@@ -205,6 +205,16 @@ impl Planning<'_> {
                 effective.checked.insert(id.clone());
             }
         }
+        let supported = needs.supported_components();
+        if let Some(supported) = &supported {
+            for (id, requirement) in supported {
+                if self.catalog.component(id).is_none()
+                    || semver::VersionReq::parse(requirement).is_err()
+                {
+                    return Err(format!("Invalid supported component {id}: {requirement}."));
+                }
+            }
+        }
         let scoped_releases = super::version_scoped::expand(self, &mut effective, needs, read)?;
         let required = effective.reasons(self.catalog);
         reasons.extend(required);
@@ -245,6 +255,7 @@ impl Planning<'_> {
             compiler_conflicts: Vec::new(),
             profile_versions: None,
             profile_instances: None,
+            supported_components: supported,
             compatibility_releases: BTreeMap::new(),
             ownership: None,
         };
@@ -269,7 +280,7 @@ impl Planning<'_> {
                     &id,
                     &mut normal,
                     &mut plan,
-                    needs.requires.get(&id).map(String::as_str),
+                    needs.selection_requirement(&id).as_deref(),
                 )?;
             } else if let Some(change) = ordinary
                 .iter()
@@ -454,6 +465,7 @@ impl Planning<'_> {
             compiler_conflicts: Vec::new(),
             profile_versions: None,
             profile_instances: None,
+            supported_components: None,
             compatibility_releases: BTreeMap::new(),
             ownership: None,
         };

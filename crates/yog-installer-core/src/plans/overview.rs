@@ -268,6 +268,12 @@ pub(crate) fn conflicts_with(
         .map(|((id, version), needs)| (id, version, needs))
         .collect();
     conflicts.extend(crate::plans::compat::check(&chosen, versions));
+    conflicts.extend(super::compat::check_support(
+        catalog,
+        &chosen,
+        versions,
+        plan.profile_instances.as_ref(),
+    ));
     conflicts.extend(super::version_scoped::conflicts(catalog, plan, read)?);
     Ok(conflicts)
 }

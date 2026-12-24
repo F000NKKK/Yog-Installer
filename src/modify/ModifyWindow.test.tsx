@@ -86,7 +86,7 @@ it("shows the exact release's resolved CLI version, not the global latest, and i
     { version: "0.61.0", installed: true, published: true },
     { version: "0.60.0", installed: false, published: true },
   ]};
-  const snapshot: Snapshot = { version: "2.0.0", home: "/home/dev/.yog", cache: "/tmp", products: [product], components: [cli], groups: [{ id: "tools", name: "Tools" }], workloads: [], productWorkloads: [], installerUpdate: null, pending: null, news: [], problems: [] };
+  const snapshot: Snapshot = { version: "2.0.0", home: "/home/dev/.yog", cache: "/tmp", products: [product], components: [cli, { ...cli, id: "unsupported", name: "Unsupported component" }], groups: [{ id: "tools", name: "Tools" }], workloads: [], productWorkloads: [], installerUpdate: null, pending: null, news: [], problems: [] };
   vi.spyOn(api, "selectionOf").mockResolvedValue({ workloads: [], checked: [], unchecked: [], versions: {} });
   vi.spyOn(api, "plan").mockResolvedValue({
     fingerprint: "old-release",
@@ -94,6 +94,7 @@ it("shows the exact release's resolved CLI version, not the global latest, and i
     selectionChanged: true, downloadBytes: 0,
     reasons: { cli: { kind: "requiredBy", component: "editor" } },
     resolvedVersions: { cli: "0.60.0" },
+    supportedComponents: { cli: ">=0.60.0, <0.61.0" },
     conflicts: [],
   });
   try {
@@ -101,6 +102,7 @@ it("shows the exact release's resolved CLI version, not the global latest, and i
       settings={{ mode: "installWhileDownloading", keepDownloads: false }} onSettings={() => {}} onApply={async () => {}} onClose={() => {}} />); });
     await act(async () => { await vi.advanceTimersByTimeAsync(150); });
     await act(async () => { box.querySelectorAll<HTMLButtonElement>(".yi-modify-tabs button")[1].click(); });
+    expect(box.textContent).not.toContain("Unsupported component");
     const versions = box.querySelectorAll<HTMLInputElement>(".yi-component-versions input");
     expect(versions).toHaveLength(2);
     expect(versions[0].checked).toBe(false);
