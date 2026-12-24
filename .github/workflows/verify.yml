@@ -243,8 +243,11 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y llvm
+          lipo=$(find /usr/bin -maxdepth 1 -name 'llvm-lipo-[0-9]*' -print | sort -V | tail -1)
+          test -x "$lipo"
+          "$lipo" --version
           bash .github/scripts/install-macos-signing-tool.sh "$RUNNER_TEMP/rcodesign"
           python3 .github/scripts/macos-bundle.py \
             --intel cross/intel/yog-installer --apple cross/apple/yog-installer \
-            --signer "$RUNNER_TEMP/rcodesign/rcodesign" --output "$RUNNER_TEMP/macos-verify"
-          python3 .github/scripts/test-macos-bundle.py --archive "$RUNNER_TEMP/macos-verify/Yog.Installer_universal.app.tar.gz"
+            --lipo "$lipo" --signer "$RUNNER_TEMP/rcodesign/rcodesign" --output "$RUNNER_TEMP/macos-verify"
+          python3 .github/scripts/test-macos-bundle.py --lipo "$lipo" --archive "$RUNNER_TEMP/macos-verify/Yog.Installer_universal.app.tar.gz"

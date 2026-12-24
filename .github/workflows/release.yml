@@ -180,11 +180,14 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y llvm
+          lipo=$(find /usr/bin -maxdepth 1 -name 'llvm-lipo-[0-9]*' -print | sort -V | tail -1)
+          test -x "$lipo"
+          "$lipo" --version
           bash .github/scripts/install-macos-signing-tool.sh "$RUNNER_TEMP/rcodesign"
           python3 .github/scripts/macos-bundle.py \
             --intel target/x86_64-apple-darwin/release/yog-installer \
             --apple target/aarch64-apple-darwin/release/yog-installer \
-            --signer "$RUNNER_TEMP/rcodesign/rcodesign" --output "$RUNNER_TEMP/macos-release"
+            --lipo "$lipo" --signer "$RUNNER_TEMP/rcodesign/rcodesign" --output "$RUNNER_TEMP/macos-release"
       - name: Attach the validated archive to the exact release draft
         working-directory: yog/Yog-Installer
         env:
