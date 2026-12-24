@@ -130,14 +130,12 @@ fn apply_inner(
             {
                 return Err("The service profile has no resolved target.".into());
             }
-            Some(Transition::prepare_with_selection(
+            Some(Transition::prepare_with_ownership(
                 catalog,
                 product,
                 plan.profile_versions.as_ref().unwrap_or(&empty),
                 &plan.changes,
-                plan.ownership
-                    .as_ref()
-                    .and_then(|owner| owner.selection.as_ref()),
+                plan.ownership.as_ref(),
                 ctx.home,
             )?)
         } else {

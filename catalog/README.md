@@ -114,7 +114,10 @@ lifecycle = { versions = ">=1.2.0", executable = "example", stop = ["services", 
   relinquished non-active pins can be stopped without removing the files
   shared by another profile. It does not enumerate/kill unrelated processes.
   An ambiguous old profile without exact pins cannot authorize replacing or
-  removing service files. External executables are never lifecycle-controlled.
+  removing service files. Explicitly recorded external executables are never
+  lifecycle-controlled, including during selection transitions. A changed
+  external watched path restarts its managed owner even at the same version;
+  a corrupt managed receipt is never hidden by an external binding.
 - Configured startup/health runs only after successful installation and
   profile commit (or an explicit retry of that resolved profile). A failure
   is reported as **installation committed, service not ready**, not a

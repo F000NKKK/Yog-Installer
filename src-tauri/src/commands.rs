@@ -589,12 +589,17 @@ fn upgrade_apt(
         &staged,
         &changes,
     );
-    let hooks = yog_installer_core::lifecycle::Transition::prepare_with_selection(
+    let target_owner = yog_installer_core::ownership::OwnershipChange {
+        product: product_id.into(),
+        selection: Some(transition.target_selection().clone()),
+        external: Ownership::external_bindings(transition.target_selection(), &staged),
+    };
+    let hooks = yog_installer_core::lifecycle::Transition::prepare_with_ownership(
         catalog,
         product_id,
         &target,
         &changes,
-        Some(transition.target_selection()),
+        Some(&target_owner),
         home,
     )?;
     hooks.stop(&context)?;

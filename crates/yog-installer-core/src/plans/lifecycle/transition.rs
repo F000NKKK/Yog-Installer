@@ -2,7 +2,7 @@ use super::{command, maintenance::Lease};
 use crate::install::Context;
 use crate::plans::{
     compat::compare,
-    ownership::Ownership,
+    ownership::{ExternalBinding, Ownership, OwnershipChange},
     selection::{Change, Selection},
 };
 use crate::sources::catalog::{Catalog, Component};
@@ -43,20 +43,22 @@ impl<'a> Transition<'a> {
         changes: &[Change],
         home: &Home,
     ) -> Result<Self, String> {
-        Self::prepare_with_selection(catalog, product, target, changes, None, home)
+        Self::prepare_with_ownership(catalog, product, target, changes, None, home)
     }
 
-    /// The actual selection also identifies non-active pins relinquished by
-    /// this product, even when another product keeps their physical files.
-    pub fn prepare_with_selection(
+    /// The target ownership records relinquished pins and explicit external
+    /// bindings. External binaries are never lifecycle-controlled.
+    pub fn prepare_with_ownership(
         catalog: &'a Catalog,
         product: &str,
         target: &BTreeMap<String, String>,
         changes: &[Change],
-        selection: Option<&Selection>,
+        next: Option<&OwnershipChange>,
         home: &Home,
     ) -> Result<Self, String> {
-        if catalog.product(product).is_none() {
+        if catalog.product(product).is_none()
+            || next.is_some_and(|change| change.product != product)
+        {
             return Err("Service lifecycle profile is not a catalog product.".into());
         }
         let mut transition = Self {
@@ -72,6 +74,9 @@ impl<'a> Transition<'a> {
         let receipts = Components::read(&home.components_file())?;
         let ownership = Ownership::read(home)?;
         let prior = ownership.recorded(product);
+        let prior_external = ownership.recorded_external(product);
+        let next_external = next.map_or(prior_external, |change| change.external.as_slice());
+        let selection = next.and_then(|change| change.selection.as_ref());
         let target_ownership = !target.is_empty();
         if (target_ownership && !target.contains_key(product))
             || target
@@ -98,6 +103,12 @@ impl<'a> Transition<'a> {
             let profile_changed = changes.iter().any(|change| change.id() == product)
                 || active != wanted
                 || active.is_some_and(|version| physical(version))
+                || lifecycle.watches.iter().any(|id| {
+                    prior_external
+                        .iter()
+                        .filter(|binding| &binding.id == id)
+                        .ne(next_external.iter().filter(|binding| &binding.id == id))
+                })
                 || watched_changed(
                     &lifecycle.watches,
                     prior,
@@ -143,6 +154,11 @@ impl<'a> Transition<'a> {
                         || relinquished
                         || (active == Some(version) && profile_changed)
                     {
+                        if external_only(prior_external, &component.id, version, &receipts)
+                            .is_some()
+                        {
+                            continue;
+                        }
                         command::verify(home, component, version, &receipts)?;
                         transition.stop.push(Binding {
                             component,
@@ -162,6 +178,17 @@ impl<'a> Transition<'a> {
                 // A new installation will be checked against its receipt after
                 // commit. An already selected executable must be managed now.
                 if !changes.iter().any(|c| installs(c, &component.id, version)) {
+                    if let Some(binding) =
+                        external_only(next_external, &component.id, version, &receipts)
+                    {
+                        if !binding.path.is_file() {
+                            return Err(format!(
+                                "{} {version}: selected external service executable is missing",
+                                component.id
+                            ));
+                        }
+                        continue;
+                    }
                     command::verify(home, component, version, &receipts)?;
                 }
                 transition.start.push(Binding {
@@ -293,6 +320,26 @@ impl<'a> Transition<'a> {
         }
         Ok(())
     }
+}
+
+// A managed receipt always takes precedence, including a broken receipt:
+// never mask the latter with an externally detected executable.
+fn external_only<'a>(
+    bindings: &'a [ExternalBinding],
+    id: &str,
+    version: &str,
+    receipts: &Components,
+) -> Option<&'a ExternalBinding> {
+    if receipts
+        .installed
+        .iter()
+        .any(|r| r.id == id && r.version == version)
+    {
+        return None;
+    }
+    bindings.iter().find(|binding| {
+        binding.id == id && binding.version == version && binding.path.is_absolute()
+    })
 }
 
 fn touches(change: &Change, id: &str, version: &str) -> bool {

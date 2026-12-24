@@ -146,6 +146,13 @@ impl Ownership {
         self.selections.get(product)
     }
 
+    pub(crate) fn recorded_external(&self, product: &str) -> &[ExternalBinding] {
+        self.external
+            .get(product)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
     pub fn needs_commit(&self, product: &str, selection: &Selection) -> bool {
         self.selections.get(product) != Some(selection)
     }

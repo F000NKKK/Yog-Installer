@@ -735,3 +735,103 @@ fn removing_optional_watched_binding_stops_without_starting_until_selected_again
         ]
     );
 }
+
+#[test]
+fn explicit_external_binding_does_not_run_lifecycle_or_block_managed_transition() {
+    let fixture = Fixture::new();
+    let mut receipts = Components::read(&fixture.home.components_file()).unwrap();
+    receipts.remove(CLI, "2.0.0");
+    receipts.write(&fixture.home.components_file()).unwrap();
+    // The external binary has the same reported version as the target.
+    // It must never be invoked by the Installer lifecycle, even to probe.
+    let external = fixture.home.root().join("external-fixture");
+    std::fs::write(&external, "#!/bin/sh\nexit 99\n").unwrap();
+    std::fs::set_permissions(&external, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut target = plan("2.0.0", "1.0.0");
+    target.ownership.as_mut().unwrap().external = vec![crate::ownership::ExternalBinding {
+        id: CLI.into(),
+        version: "2.0.0".into(),
+        path: external.clone(),
+    }];
+    apply_scoped(
+        &fixture.catalog,
+        &target,
+        Mode::default(),
+        true,
+        &fixture.context(),
+        STABLE,
+    )
+    .unwrap();
+    assert_eq!(fixture.events(), ["fixture.stable|1.0.0|services|stop"]);
+    assert_eq!(fixture.pin(STABLE, CLI), ["2.0.0".into()].into());
+    assert_eq!(fixture.pin(NIGHTLY, CLI), ["1.0.0".into()].into());
+    // Retry an unchanged external profile and then select the managed version.
+    let mut retry = target;
+    retry.ownership = None;
+    apply_scoped(
+        &fixture.catalog,
+        &retry,
+        Mode::default(),
+        true,
+        &fixture.context(),
+        STABLE,
+    )
+    .unwrap();
+    apply_scoped(
+        &fixture.catalog,
+        &plan("1.0.0", "1.0.0"),
+        Mode::default(),
+        true,
+        &fixture.context(),
+        STABLE,
+    )
+    .unwrap();
+    assert_eq!(
+        fixture.events(),
+        [
+            "fixture.stable|1.0.0|services|stop",
+            "fixture.stable|1.0.0|services|start",
+            "fixture.stable|1.0.0|services|status|--json|--require-ready|literal ; $value",
+        ]
+    );
+    assert!(external.is_file());
+}
+
+#[test]
+fn same_version_external_watched_binding_change_restarts_only_selected_profile() {
+    let fixture = Fixture::new();
+    let mut receipts = Components::read(&fixture.home.components_file()).unwrap();
+    receipts.remove(ANALYZER, "1.0.0");
+    receipts.write(&fixture.home.components_file()).unwrap();
+    let mut old = ownership(STABLE, "1.0.0", "1.0.0");
+    let path_a = fixture.home.root().join("analyzer-a");
+    let path_b = fixture.home.root().join("analyzer-b");
+    std::fs::write(&path_a, "old analyzer").unwrap();
+    std::fs::write(&path_b, "new analyzer").unwrap();
+    old.external = vec![crate::ownership::ExternalBinding {
+        id: ANALYZER.into(),
+        version: "1.0.0".into(),
+        path: path_a,
+    }];
+    Ownership::commit(&fixture.home, &old).unwrap();
+    let mut target = plan("1.0.0", "1.0.0");
+    old.external[0].path = path_b;
+    target.ownership = Some(old);
+    apply_scoped(
+        &fixture.catalog,
+        &target,
+        Mode::default(),
+        true,
+        &fixture.context(),
+        STABLE,
+    )
+    .unwrap();
+    assert_eq!(
+        fixture.events(),
+        [
+            "fixture.stable|1.0.0|services|stop",
+            "fixture.stable|1.0.0|services|start",
+            "fixture.stable|1.0.0|services|status|--json|--require-ready|literal ; $value",
+        ]
+    );
+}
