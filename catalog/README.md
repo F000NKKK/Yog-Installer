@@ -250,3 +250,13 @@ instance is checked, not just the newest version. The special `*` value
 allows all provider versions, including prerelease identifiers. Omitting
 `supports` retains the historical requirement-only contract; declaring it
 makes entries absent from the allowlist unavailable for new selections.
+
+Mandatory components that were selected only because a previous product
+release required them are recorded separately from user-selected components.
+On a managed product update, the planner recomputes those automatic selections
+and their version pins from the target release. New requirements are installed
+before the product is replaced; unused old automatic instances are removed
+afterward, only if the existing ownership rules permit removal. Independently
+pinned and other-profile instances are protected. A system-owned APT upgrade
+stages new requirements without deleting existing physical versions before
+the package manager has succeeded.

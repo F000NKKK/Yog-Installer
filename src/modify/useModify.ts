@@ -56,7 +56,8 @@ export function useModify(product: string) {
   const setComponent = (id: string, on: boolean, why: Why | undefined) =>
     setSelection((s) => {
       if (!s) return s;
-      if (on) return { ...s, checked: withId(s.checked, id), unchecked: without(s.unchecked, id) };
+      if (on) return { ...s, checked: withId(s.checked, id), unchecked: without(s.unchecked, id),
+        ...(s.derivedComponents ? { derivedComponents: without(s.derivedComponents, id) } : {}) };
       if (why?.kind === "recommended") return { ...s, unchecked: withId(s.unchecked, id) };
       return { ...s, checked: without(s.checked, id) };
     });

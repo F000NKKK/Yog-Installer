@@ -144,3 +144,113 @@ fn product_release_support_is_optional_and_limits_selected_versions() {
             .any(|c| c.needs == "unsupported" && c.requirement == "not supported")
     );
 }
+
+#[test]
+fn editor_upgrade_refreshes_automatic_base_and_removes_only_unused_owned_instances() {
+    use super::selection::Change;
+    use crate::machine::detect::Found;
+    let catalog = Catalog::parse(CATALOG).unwrap();
+    let ownership = Ownership::default();
+    let old_release = [("editor".into(), Release::bare("1.0.0"))].into();
+    let parallel = [
+        (
+            "cli".into(),
+            vec![Release::bare("1.0.0"), Release::bare("2.0.0")],
+        ),
+        ("analyzer".into(), vec![Release::bare("1.0.0")]),
+    ]
+    .into();
+    let old_needs: Needs = serde_json::from_str(r#"{"requires":{"cli":"=1.0.0"}}"#).unwrap();
+    let old = Planning {
+        catalog: &catalog,
+        installed: &[],
+        newest: &old_release,
+        parallel: &parallel,
+        ownership: &ownership,
+    };
+    let (old_plan, _) = old
+        .build_with_needs("editor", &Selection::default(), &old_needs)
+        .unwrap();
+    let auto = old_plan.ownership.as_ref().unwrap();
+    assert_eq!(
+        auto.selection.as_ref().unwrap().derived_components,
+        ["cli".into()].into()
+    );
+    assert_eq!(
+        auto.selection.as_ref().unwrap().derived_versions["cli"],
+        ["1.0.0".into()].into()
+    );
+    let temp = tempfile::tempdir().unwrap();
+    let home = yog_home::Home::at(temp.path().to_path_buf());
+    Ownership::commit(&home, auto).unwrap();
+    let ownership = Ownership::read(&home).unwrap();
+    let installed = [
+        Found {
+            id: "editor".into(),
+            version: "1.0.0".into(),
+            path: None,
+            managed: true,
+        },
+        Found {
+            id: "cli".into(),
+            version: "1.0.0".into(),
+            path: None,
+            managed: true,
+        },
+        Found {
+            id: "unsupported".into(),
+            version: "9.0.0".into(),
+            path: None,
+            managed: false,
+        },
+    ];
+    let new_release = [("editor".into(), Release::bare("2.0.0"))].into();
+    let new_needs: Needs =
+        serde_json::from_str(r#"{"requires":{"cli":"=2.0.0","analyzer":"=1.0.0"}}"#).unwrap();
+    let planning = Planning {
+        catalog: &catalog,
+        installed: &installed,
+        newest: &new_release,
+        parallel: &parallel,
+        ownership: &ownership,
+    };
+    let selection = ownership.selection(&catalog, "editor", &installed);
+    let (plan, _) = planning
+        .build_with_needs("editor", &selection, &new_needs)
+        .unwrap();
+    assert!(matches!(&plan.changes[0], Change::Install { .. }));
+    assert!(plan.changes.iter().any(|change| matches!(change, Change::Install { id, version } if id == "cli" && version == "2.0.0")));
+    assert!(plan.changes.iter().any(|change| matches!(change, Change::Install { id, version } if id == "analyzer" && version == "1.0.0")));
+    assert!(plan.changes.iter().any(|change| matches!(change, Change::Remove { id, version } if id == "cli" && version == "1.0.0")));
+    assert!(
+        !plan
+            .changes
+            .iter()
+            .any(|change| change.id() == "unsupported")
+    );
+    // The dependency installs precede replacement of the IDE; retirement
+    // of the old automatic base follows it.
+    let replacement = plan
+        .changes
+        .iter()
+        .position(|change| change.id() == "editor")
+        .unwrap();
+    assert!(
+        plan.changes[..replacement]
+            .iter()
+            .all(|change| matches!(change, Change::Install { .. }))
+    );
+    assert!(
+        plan.changes[replacement + 1..]
+            .iter()
+            .all(|change| matches!(change, Change::Remove { .. }))
+    );
+    // A manually pinned version is not silently discarded.
+    let mut manual = selection;
+    manual.derived_versions.clear();
+    manual.derived_components.clear();
+    let (manual_plan, _) = planning
+        .build_with_needs("editor", &manual, &new_needs)
+        .unwrap();
+    assert!(!manual_plan.changes.iter().any(|change| matches!(change, Change::Remove { id, version } if id == "cli" && version == "1.0.0")));
+}

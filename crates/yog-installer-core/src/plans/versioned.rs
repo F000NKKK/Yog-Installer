@@ -199,10 +199,14 @@ impl Planning<'_> {
         // Manifest-declared component dependencies are mandatory for this
         // exact release, not for all releases sharing a workload.
         let mut effective = selection.clone();
+        for id in std::mem::take(&mut effective.derived_components) {
+            effective.checked.remove(&id);
+        }
         let mut reasons = effective.reasons(self.catalog);
         for id in needs.requires.keys() {
-            if self.catalog.component(id).is_some() {
+            if self.catalog.component(id).is_some() && !reasons.contains_key(id) {
                 effective.checked.insert(id.clone());
+                effective.derived_components.insert(id.clone());
             }
         }
         let supported = needs.supported_components();
@@ -276,12 +280,7 @@ impl Planning<'_> {
                 normal.versions.insert(id.clone(), versions);
             }
             if self.parallel_component(&id) {
-                self.add_instances(
-                    &id,
-                    &mut normal,
-                    &mut plan,
-                    needs.selection_requirement(&id).as_deref(),
-                )?;
+                self.add_release_instances(&id, &mut normal, &mut plan, needs)?;
             } else if let Some(change) = ordinary
                 .iter()
                 .find(|c| c.id() == id && !matches!(c, Change::Remove { .. }))
@@ -377,6 +376,7 @@ impl Planning<'_> {
         // required bindings, but not deletion of existing physical versions.
         let mut selected = Selection {
             checked: needs.requires.keys().cloned().collect(),
+            derived_components: needs.requires.keys().cloned().collect(),
             ..Default::default()
         };
         let wanted = selected.components(self.catalog);
@@ -416,10 +416,31 @@ impl Planning<'_> {
             .take()
             .and_then(|own| own.selection)
             .unwrap_or(selected);
+        // A stage-created mandatory binding must not turn a previous
+        // manually checked component into a disposable automatic one.
+        for id in normalized.derived_components {
+            if !target.checked.contains(&id) || target.derived_components.contains(&id) {
+                target.derived_components.insert(id);
+            }
+        }
         target.checked.extend(normalized.checked);
-        target.derived_versions.extend(normalized.derived_versions);
-        target.versions.extend(normalized.versions);
-        // A removed old pin must not survive if the target selects a different version.
+        for (id, versions) in normalized.derived_versions {
+            target
+                .derived_versions
+                .entry(id)
+                .or_default()
+                .extend(versions);
+        }
+        for (id, mut versions) in normalized.versions {
+            if let Some(previous) = target.versions.get(&id)
+                && let Some(derived) = target.derived_versions.get(&id)
+            {
+                versions.extend(previous.intersection(derived).cloned());
+            }
+            target.versions.insert(id, versions);
+        }
+        // The target's active version is present after APT. Obsolete
+        // automatic versions retain ownership until ordinary cleanup.
         for (id, version) in stage.profile_versions.iter().flatten() {
             if id != product && self.parallel_component(id) {
                 target
@@ -566,6 +587,74 @@ impl Planning<'_> {
         }
     }
 
+    pub(super) fn best_version(&self, id: &str, requirement: Option<&str>) -> Option<String> {
+        let published = self
+            .parallel
+            .get(id)
+            .into_iter()
+            .flatten()
+            .map(|r| &r.version)
+            .chain(self.newest.get(id).map(|r| &r.version));
+        let installed = self
+            .installed
+            .iter()
+            .filter(|f| f.id == id)
+            .map(|f| &f.version);
+        published
+            .chain(installed)
+            .filter(|v| requirement.is_none_or(|req| meets(v, req)))
+            .max_by(|a, b| crate::plans::compat::compare(a, b))
+            .cloned()
+    }
+
+    fn add_release_instances(
+        &self,
+        id: &str,
+        selection: &mut Selection,
+        plan: &mut Plan,
+        needs: &Needs,
+    ) -> Result<(), String> {
+        let requirement = needs.selection_requirement(id);
+        let defaulted = !selection.versions.contains_key(id);
+        if needs.requires.contains_key(id) && !defaulted {
+            // SDK dependency versions alone must not replace the required
+            // default tool of the editor. Independently pinned versions retain
+            // the existing explicit-conflict behavior.
+            let derived = selection.derived_versions.get(id);
+            let versions = &selection.versions[id];
+            if versions
+                .iter()
+                .all(|version| derived.is_some_and(|pins| pins.contains(version)))
+                && !versions.iter().any(|version| {
+                    requirement
+                        .as_deref()
+                        .is_none_or(|required| meets(version, required))
+                })
+            {
+                let version = self
+                    .best_version(id, requirement.as_deref())
+                    .ok_or("Select at least one available component version.")?;
+                selection
+                    .versions
+                    .entry(id.into())
+                    .or_default()
+                    .insert(version.clone());
+                selection
+                    .derived_versions
+                    .entry(id.into())
+                    .or_default()
+                    .insert(version);
+            }
+        }
+        self.add_instances(id, selection, plan, requirement.as_deref())?;
+        if defaulted && needs.requires.contains_key(id) {
+            selection
+                .derived_versions
+                .insert(id.into(), selection.versions[id].clone());
+        }
+        Ok(())
+    }
+
     fn add_instances(
         &self,
         id: &str,
@@ -575,27 +664,10 @@ impl Planning<'_> {
     ) -> Result<(), String> {
         // Explicit pins are never changed. For a fresh selection, use the
         // newest compatible installed/published version, not the global latest.
-        let versions = selection.versions.entry(id.to_owned()).or_insert_with(|| {
-            let published = self
-                .parallel
-                .get(id)
-                .into_iter()
-                .flatten()
-                .map(|r| &r.version)
-                .chain(self.newest.get(id).map(|r| &r.version));
-            let installed = self
-                .installed
-                .iter()
-                .filter(|f| f.id == id)
-                .map(|f| &f.version);
-            published
-                .chain(installed)
-                .filter(|v| requirement.is_none_or(|req| meets(v, req)))
-                .max_by(|a, b| crate::plans::compat::compare(a, b))
-                .cloned()
-                .into_iter()
-                .collect()
-        });
+        let versions = selection
+            .versions
+            .entry(id.to_owned())
+            .or_insert_with(|| self.best_version(id, requirement).into_iter().collect());
         if versions.is_empty() {
             return Err("Select at least one available component version.".into());
         }

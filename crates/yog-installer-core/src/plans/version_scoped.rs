@@ -1,7 +1,7 @@
 //! Versioned bundles bind exact instances, not the newest version of each
 //! dependency. Distinct bundles may share a single installed instance.
 use super::{
-    compat::{Conflict, Needs, RELEASE_MANIFEST, ReleaseManifest, compare, meets},
+    compat::{Conflict, Needs, RELEASE_MANIFEST, ReleaseManifest},
     engine::Plan,
     selection::{self, Selection},
     versioned::Planning,
@@ -74,25 +74,7 @@ pub(super) fn expand(
 }
 
 fn latest(planning: &Planning<'_>, id: &str, requirement: Option<&str>) -> BTreeSet<String> {
-    planning
-        .parallel
-        .get(id)
-        .into_iter()
-        .flatten()
-        .map(|r| &r.version)
-        .chain(planning.newest.get(id).map(|r| &r.version))
-        .chain(
-            planning
-                .installed
-                .iter()
-                .filter(|f| f.id == id)
-                .map(|f| &f.version),
-        )
-        .filter(|version| requirement.is_none_or(|required| meets(version, required)))
-        .max_by(|a, b| compare(a, b))
-        .cloned()
-        .into_iter()
-        .collect()
+    planning.best_version(id, requirement).into_iter().collect()
 }
 
 fn release<'a>(planning: &'a Planning<'_>, id: &str, version: &str) -> Result<&'a Release, String> {

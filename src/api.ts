@@ -103,6 +103,7 @@ export interface Selection {
   checked: string[];
   versions: Record<string, string[]>;
   derivedVersions?: Record<string, string[]>;
+  derivedComponents?: string[];
 }
 
 export type Change =

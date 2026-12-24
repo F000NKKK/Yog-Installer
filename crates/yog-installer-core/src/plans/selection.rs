@@ -23,6 +23,10 @@ pub struct Selection {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[data(default)]
     pub derived_versions: BTreeMap<String, BTreeSet<String>>,
+    /// Components selected only because a previous product release required them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[data(default)]
+    pub derived_components: BTreeSet<String>,
 }
 
 impl Selection {
