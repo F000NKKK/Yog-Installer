@@ -80,7 +80,7 @@ description = "Owns a per-profile worker supervisor."
 group = "compiler-tools"
 parallel_versions = true
 source = { kind = "crate", name = "example-cli", executable = { name = "example", version_prefix = "example " } }
-lifecycle = { versions = ">=1.2.0", executable = "example", stop = ["services", "stop"], start = ["services", "start"], health = ["services", "status", "--json", "--require-ready"], watches = ["example.worker"] }
+lifecycle = { versions = ">=1.2.0", executable = "example", stop = ["services", "stop"], start = ["services", "start"], health = ["services", "status", "--json", "--require-ready"], watches = ["example.worker"], start_requires = ["example.worker"] }
 ```
 
 - `versions` is a mandatory semver constraint so a new manifest does not
@@ -95,6 +95,10 @@ lifecycle = { versions = ">=1.2.0", executable = "example", stop = ["services", 
 - `watches` names distinct existing component IDs, not paths or process
   names. A change to a watched selected binding stops and, if configured,
   starts the owning supervisor even if its own version remains the same.
+- Optional `start_requires` is a distinct subset of `watches`. The Installer
+  skips automatic start and health if any listed binding is absent from the
+  target profile; stopping a disrupted service is still required. This permits
+  a tool with independent optional workers without making them mandatory.
 - The provider receives only the selected product's `YOG_PRODUCT_ID` and the
   actual `YOG_HOME` as Installer-defined scope. Stable and Nightly must use
   distinct product IDs; service runtime state must also be version-specific.

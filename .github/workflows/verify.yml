@@ -57,6 +57,21 @@ jobs:
           cargo fmt --all --check
           cargo test --locked -p yog-installer-core
           cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - uses: actions/checkout@v7
+        with:
+          repository: F000NKKK/Yog-Mod-Loader
+          ref: 18b1df162e30b2c153f417863446fe6b41bf0684
+          path: managed-loader
+          persist-credentials: false
+      - name: Build exact managed service candidate
+        working-directory: managed-loader/rust
+        run: |
+          cargo build --locked -p yog-cli -p yog-script-analyzer --bins
+      - name: Managed services through isolated Installer profiles
+        working-directory: yog/Yog-Installer
+        env:
+          YOG_NATIVE_WORKER_BIN: ${{ github.workspace }}/managed-loader/rust/target/debug
+        run: cargo test --locked -p yog-installer-core --test managed_services -- --ignored --nocapture
       - name: Debian package install and removal regression
         working-directory: yog/Yog-Installer
         run: bash .github/scripts/test-native-packages.sh

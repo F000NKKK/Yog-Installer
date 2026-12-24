@@ -23,6 +23,10 @@ pub struct Lifecycle {
     /// supervisor to restart (e.g. a separately distributed worker).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub watches: Vec<String>,
+    /// Watched bindings that must be selected before automatic startup.
+    /// Shutdown remains mandatory when a previously selected binding is removed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub start_requires: Vec<String>,
 }
 
 impl Lifecycle {
@@ -36,6 +40,17 @@ impl Lifecycle {
             && self.start.is_some() == self.health.is_some()
             && self.start.as_deref().is_none_or(valid_args)
             && self.health.as_deref().is_none_or(valid_args)
+            && (self.start_requires.is_empty() || self.start.is_some())
+            && self
+                .start_requires
+                .iter()
+                .all(|id| self.watches.contains(id))
+            && self
+                .start_requires
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                == self.start_requires.len()
     }
 
     pub(crate) fn applies(&self, version: &str) -> bool {
@@ -86,6 +101,7 @@ mod tests {
             start: Some(vec!["services".into(), "start".into()]),
             health: Some(vec!["services".into(), "status".into()]),
             watches: Vec::new(),
+            start_requires: Vec::new(),
         });
         assert!(catalog.check().is_ok());
         let mut invalid = catalog.clone();
@@ -117,6 +133,13 @@ mod tests {
             .as_mut()
             .unwrap()
             .watches = vec!["missing".into()];
+        assert!(invalid.check().is_err());
+        let mut invalid = catalog.clone();
+        invalid.components[index]
+            .lifecycle
+            .as_mut()
+            .unwrap()
+            .start_requires = vec!["missing".into()];
         assert!(invalid.check().is_err());
     }
 }

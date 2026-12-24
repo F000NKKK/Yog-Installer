@@ -153,6 +153,10 @@ impl<'a> Transition<'a> {
             }
             if let Some(version) = wanted
                 && lifecycle.start.is_some()
+                && lifecycle
+                    .start_requires
+                    .iter()
+                    .all(|id| target.contains_key(id))
                 && (profile_changed || changes.is_empty())
             {
                 // A new installation will be checked against its receipt after

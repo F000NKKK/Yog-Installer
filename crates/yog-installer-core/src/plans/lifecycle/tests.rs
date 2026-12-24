@@ -679,3 +679,59 @@ fn apt_staging_accepts_only_new_isolated_watched_versions_without_changing_owner
     assert!(Transition::check_unscoped(&fixture.catalog, &[existing], &fixture.home).is_err());
     assert_eq!(Ownership::read(&fixture.home).unwrap(), before);
 }
+
+#[test]
+fn removing_optional_watched_binding_stops_without_starting_until_selected_again() {
+    let mut fixture = Fixture::new();
+    fixture
+        .catalog
+        .components
+        .iter_mut()
+        .find(|c| c.id == CLI)
+        .unwrap()
+        .lifecycle
+        .as_mut()
+        .unwrap()
+        .start_requires = vec![ANALYZER.into()];
+    fixture.catalog.check().unwrap();
+    let mut without = plan("1.0.0", "1.0.0");
+    without.profile_versions.as_mut().unwrap().remove(ANALYZER);
+    let selection = without
+        .ownership
+        .as_mut()
+        .unwrap()
+        .selection
+        .as_mut()
+        .unwrap();
+    selection.checked.remove(ANALYZER);
+    selection.versions.remove(ANALYZER);
+    apply_scoped(
+        &fixture.catalog,
+        &without,
+        Mode::default(),
+        true,
+        &fixture.context(),
+        STABLE,
+    )
+    .unwrap();
+    assert_eq!(fixture.events(), ["fixture.stable|1.0.0|services|stop"]);
+    assert_eq!(fixture.pin(NIGHTLY, ANALYZER), ["1.0.0".into()].into());
+    apply_scoped(
+        &fixture.catalog,
+        &plan("1.0.0", "1.0.0"),
+        Mode::default(),
+        true,
+        &fixture.context(),
+        STABLE,
+    )
+    .unwrap();
+    assert_eq!(
+        fixture.events(),
+        [
+            "fixture.stable|1.0.0|services|stop",
+            "fixture.stable|1.0.0|services|stop",
+            "fixture.stable|1.0.0|services|start",
+            "fixture.stable|1.0.0|services|status|--json|--require-ready|literal ; $value",
+        ]
+    );
+}
