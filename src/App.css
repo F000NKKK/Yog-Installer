@@ -27,6 +27,14 @@ body,
   user-select: none;
 }
 
+.yi-titlebar-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-inline-end: var(--sp-space-xs);
+  pointer-events: none;
+}
+
 .yi-titlebar-name {
   flex: 1;
   font-weight: 600;

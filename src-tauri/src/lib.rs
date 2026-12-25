@@ -13,7 +13,7 @@ use tauri::Manager;
 use tauri::plugin::Builder;
 use yog_installer_core::selfinstall::{self, Placed};
 
-/// The Installer's icon (Yog IDLE's, as Visual Studio Installer wears Visual Studio's), for its desktop entry.
+/// The Installer's own Crystal icon, rasterized from the canonical SVG.
 const ICON: &[u8] = include_bytes!("../icons/128x128@2x.png");
 
 /// Puts the Installer in its place, as Visual Studio Installer does: from
