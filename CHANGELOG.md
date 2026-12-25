@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.1]
+
+- Upgrade the editor with its automatic base requirements and preserve shared or explicitly retained components.
+- Bootstrap Rustup on a fresh machine before installing Cargo tools.
+- Ship the redesigned Crystal installer icon on Linux, Windows and macOS.
+
+[Release notes](docs/releases/2.1.1.md).
+
 ## [2.0.1]
 
 - Resolve historical product release constraints without silently changing pinned tool versions.
