@@ -168,7 +168,7 @@ export const api = {
   snapshot: (refresh: boolean) => invokeCommand<Snapshot>(installer.installer.snapshot, { refresh }),
   selectionOf: (product: string) => invokeCommand<Selection>(installer.installer.selectionOf, { product }),
   plan: (product: string, selection: Selection, intent: PlanIntent = "modify") => invokeCommand<PlanView>(installer.installer.plan, { product, selection, intent }),
-  apply: (product: string, selection: Selection, mode: Mode, keepDownloads: boolean, expectedFingerprint: string, intent: PlanIntent = "modify") => invokeCommand<void>(installer.installer.apply, { product, selection, mode, keepDownloads, expectedFingerprint, intent }),
+  apply: (product: string, selection: Selection, mode: Mode, keepDownloads: boolean, expectedFingerprint: string, intent: PlanIntent = "modify") => invokeCommand<void>(installer.installer.apply, { request: { product, selection, mode, keepDownloads, expectedFingerprint, intent } }),
   updateApt: (productId: string, expectedVersion: string, approvedRelease: string | null) => invokeCommand<void>(installer.installer.updateApt, { productId, expectedVersion, approvedRelease }),
   uninstall: (product: string) => invokeCommand<void>(installer.installer.uninstall, { product }),
   repair: (product: string) => invokeCommand<void>(installer.installer.repair, { product }),

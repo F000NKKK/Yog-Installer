@@ -4,7 +4,7 @@
 use crate::host::events;
 use crate::pending::{self, Pending};
 use crate::state::AppState;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use substrate_lock::Locked;
@@ -315,18 +315,29 @@ fn run(
     Ok(())
 }
 
-/// Installs or modifies `product` as `selection` says (an update too: it takes the newest of all).
-#[tauri::command]
-pub async fn apply(
-    app: AppHandle,
-    state: Shared<'_>,
+/// One accepted plan and its operation intent, as sent by the window.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyRequest {
     product: String,
     selection: Selection,
     mode: Mode,
     keep_downloads: bool,
     expected_fingerprint: String,
     intent: Option<Intent>,
-) -> Result<(), String> {
+}
+
+/// Installs or modifies a product using the verified selection and intent.
+#[tauri::command]
+pub async fn apply(app: AppHandle, state: Shared<'_>, request: ApplyRequest) -> Result<(), String> {
+    let ApplyRequest {
+        product,
+        selection,
+        mode,
+        keep_downloads,
+        expected_fingerprint,
+        intent,
+    } = request;
     let state = Arc::clone(&state);
     blocking(move || {
         let operation = state.operations.start()?;
