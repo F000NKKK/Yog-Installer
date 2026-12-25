@@ -136,13 +136,17 @@ export default function App() {
         setSnapshot(refreshed);
         setError(null);
       } else {
-        notify({ message: status === "cliMissing"
-          ? t("GitHub CLI is not installed. Public downloads remain available.")
-          : status === "insecure"
-            ? t("GitHub credentials are not in the system credential store. Public access remains active.")
-            : status === "anonymous"
-              ? t("No GitHub account is connected. Public access remains active.")
-              : t("GitHub authentication could not be verified. Public access remains active.") });
+        const messages = {
+          cliMissing: "GitHub CLI was not found in the desktop environment. Install the official CLI or make it available on PATH.",
+          unsupportedCli: "This GitHub CLI version cannot be checked safely. Update the official GitHub CLI and reconnect.",
+          insecure: "GitHub credentials are not in the system credential store. Public access remains active.",
+          anonymous: "No GitHub account is connected. Public access remains active.",
+          reauthenticate: "The GitHub CLI account needs reauthentication. Run gh auth status --hostname github.com in your terminal, then reconnect.",
+          checkFailed: "GitHub CLI could not check the account. Check your connection and run gh auth status --hostname github.com in your terminal.",
+          storeUnavailable: "The GitHub account is verified, but its secure credential store could not be opened. Unlock the system credential store and reconnect.",
+          unverified: "GitHub authentication could not be verified. Public access remains active.",
+        } as const;
+        notify({ message: t(messages[status]) });
         if (status === "anonymous" || status === "insecure") {
           notify({ message: t("Set up the system credential store and sign in using the official GitHub CLI, then select Connect GitHub account again. The CLI may fall back to plaintext if secure storage is unavailable.") });
         }

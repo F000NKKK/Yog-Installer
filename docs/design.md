@@ -279,13 +279,20 @@ The Installer does not initiate `gh auth login`, since the official CLI can
 fall back to a plain-text file if a secure credential store is unavailable.
 Set up the OS credential store first, then authenticate with the official
 GitHub CLI externally and verify its credential source before reconnecting.
-If the installed CLI lacks `gh auth status --json hosts --active --no-refresh`
-or `gh auth token --user ... --no-refresh` (for example, GitHub CLI 2.46),
-authentication is not assumed; update the CLI rather than bypassing verification.
-The Installer does not create an OAuth application, open a sign-in browser,
-store credentials, or automatically sign the user out. No token is written to an Installer file or
-returned to the frontend. Authorization is restricted to the public
-`api.github.com` HTTPS API and never forwarded across redirects.
+The Installer checks the installed CLI version and restores the desktop's host
+PATH outside the AppImage mount. Common system and per-user executable locations
+are searched if the desktop PATH does not include them; no shell profiles are
+executed. GitHub CLI 2.46–2.102 uses its named-account status and secure-only
+keyring access, which predates automatic refresh. GitHub CLI 2.103 and later
+uses structured status and requires `--no-refresh` together with the CLI's
+secure-only token option. Unknown major versions, malformed reports, plaintext
+fallbacks, expired accounts and inaccessible keyrings never grant authenticated
+access. If reauthentication is needed, run `gh auth status --hostname github.com`
+in a terminal and follow the official CLI guidance before reconnecting. The
+Installer does not create an OAuth application, open a sign-in browser, store
+credentials, or automatically sign the user out. No token is written to an
+Installer file or returned to the frontend. Authorization is restricted to the
+public `api.github.com` HTTPS API and never forwarded across redirects.
 See [official CLI documentation](https://cli.github.com/manual/gh_auth_login).
 
 ### ZIP file permissions

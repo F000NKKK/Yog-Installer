@@ -5,7 +5,7 @@ import { events, installer } from "./host.generated";
 /** Localized display text is supplied by each catalog entry's owning repository. */
 export type LocalizedTexts = Record<string, { name?: string; description?: string }>;
 
-export type GithubAuthStatus = "environment" | "connected" | "anonymous" | "cliMissing" | "unverified" | "insecure";
+export type GithubAuthStatus = "environment" | "connected" | "anonymous" | "cliMissing" | "unsupportedCli" | "unverified" | "insecure" | "reauthenticate" | "checkFailed" | "storeUnavailable";
 
 /** `overview::ProductView` — a product card. */
 export interface Product {
