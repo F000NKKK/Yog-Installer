@@ -1,1 +1,5 @@
-{"expected_sha":"4ad377320dd2ff9345ce975dd96fc4e2709a423f","version":"2.1.1","publish":true}
+{
+  "expected_sha": "aea76c2fdb637afee32e4b1f5b7e43aa355a5089",
+  "version": "2.1.2",
+  "publish": true
+}
