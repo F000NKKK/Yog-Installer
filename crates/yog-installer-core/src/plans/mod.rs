@@ -10,6 +10,7 @@ pub mod overview;
 pub mod ownership;
 pub mod progress;
 pub mod selection;
+mod upgrade;
 mod version_scoped;
 pub mod versioned;
 

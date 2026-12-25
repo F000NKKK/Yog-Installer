@@ -207,6 +207,44 @@ pub fn validate_plan(catalog: &Catalog, plan: &Plan, home: &yog_home::Home) -> R
     Ok(())
 }
 
+/// APT has committed its target profile and stopped the exact old service
+/// versions under the caller's maintenance lease. Reuse normal removal
+/// execution; do not touch an absent/external receipt.
+pub(crate) fn retire_after_apt(
+    catalog: &Catalog,
+    changes: &[Change],
+    ctx: &Context,
+) -> Result<(), String> {
+    let receipts = Components::read(&ctx.home.components_file())?;
+    if changes.iter().any(|change| {
+        !matches!(change, Change::Remove { .. }) || catalog.component(change.id()).is_none()
+    }) {
+        return Err("APT cleanup must only retire managed component instances.".into());
+    }
+    let changes = changes
+        .iter()
+        .filter(|change| {
+            receipts
+                .installed
+                .iter()
+                .any(|r| r.id == change.id() && r.version == change.version())
+        })
+        .cloned()
+        .collect();
+    let plan = Plan {
+        changes,
+        releases: BTreeMap::new(),
+        rust_toolchains: BTreeMap::new(),
+        compiler_conflicts: Vec::new(),
+        profile_versions: None,
+        profile_instances: None,
+        supported_components: None,
+        compatibility_releases: BTreeMap::new(),
+        ownership: None,
+    };
+    run(catalog, &plan, Mode::default(), false, ctx, None)
+}
+
 fn run(
     catalog: &Catalog,
     plan: &Plan,

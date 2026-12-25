@@ -73,11 +73,14 @@ export interface News {
 }
 
 /** `pending::Pending` — an install or modify that didn't end. */
+export type PlanIntent = "modify" | "update";
+
 export interface Pending {
   product: string;
   selection: Selection;
   mode: Mode;
   keepDownloads: boolean;
+  intent?: PlanIntent;
 }
 
 /** `commands::Snapshot` — everything the window shows. */
@@ -164,8 +167,8 @@ export interface SelfUpdateProgress {
 export const api = {
   snapshot: (refresh: boolean) => invokeCommand<Snapshot>(installer.installer.snapshot, { refresh }),
   selectionOf: (product: string) => invokeCommand<Selection>(installer.installer.selectionOf, { product }),
-  plan: (product: string, selection: Selection) => invokeCommand<PlanView>(installer.installer.plan, { product, selection }),
-  apply: (product: string, selection: Selection, mode: Mode, keepDownloads: boolean, expectedFingerprint: string) => invokeCommand<void>(installer.installer.apply, { product, selection, mode, keepDownloads, expectedFingerprint }),
+  plan: (product: string, selection: Selection, intent: PlanIntent = "modify") => invokeCommand<PlanView>(installer.installer.plan, { product, selection, intent }),
+  apply: (product: string, selection: Selection, mode: Mode, keepDownloads: boolean, expectedFingerprint: string, intent: PlanIntent = "modify") => invokeCommand<void>(installer.installer.apply, { product, selection, mode, keepDownloads, expectedFingerprint, intent }),
   updateApt: (productId: string, expectedVersion: string, approvedRelease: string | null) => invokeCommand<void>(installer.installer.updateApt, { productId, expectedVersion, approvedRelease }),
   uninstall: (product: string) => invokeCommand<void>(installer.installer.uninstall, { product }),
   repair: (product: string) => invokeCommand<void>(installer.installer.repair, { product }),

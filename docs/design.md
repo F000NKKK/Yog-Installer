@@ -215,3 +215,28 @@ Visual Studio Installer, piece for piece:
 
 For the Linux-hosted universal macOS release packaging and native fallback, see
 [macOS release packaging](macos-packaging.md).
+
+### Product updates and dependency reconciliation
+
+The installed product's **Update** action uses a separate planning intent
+from Modify. It re-resolves the exact target release's requirements against
+the saved ownership, retains compatible selections, drops incompatible pins
+and unavailable optional roots, and selects compatible required instances.
+Modify still reports conflicts for explicit pins. New toolchain dependencies
+are installed before replacing the product; only managed instances with
+recorded exclusive ownership are scheduled for retirement. Unknown legacy
+ownership and other products' selections protect their physical files.
+The pending operation retains the intent for crash recovery.
+
+For APT, the target profile is planned in advance; missing and isolated
+instances are staged before the package manager runs. A compatible
+non-isolated installed tool is not unnecessarily replaced. The new ownership
+receipt is committed only after the actual expected package and components
+are detected. Exclusively owned obsolete instances then retire under the
+same prevalidated service maintenance transition; errors during cleanup do
+not undo the new active profile.
+
+On a machine without Rust, the dependency order installs Rustup in the
+selected Cargo home and its exact compiler channel before installing Cargo
+tools. Bootstrap does not change the user's shell PATH; subsequent commands
+use the absolute Cargo/Rustup executable paths and the planned toolchain.

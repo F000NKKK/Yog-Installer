@@ -6,6 +6,16 @@ use crate::sources::catalog::Catalog;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Update reconciles the installed product's selections against its target
+/// release; Modify preserves the explicit choices made in the window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, yog_data::Schema)]
+#[serde(rename_all = "camelCase")]
+pub enum Intent {
+    #[default]
+    Modify,
+    Update,
+}
+
 /// The Modify window's checkboxes.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, yog_data::Schema)]
 #[serde(rename_all = "camelCase")]

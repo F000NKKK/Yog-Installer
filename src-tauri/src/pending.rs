@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use yog_home::Home;
 use yog_installer_core::engine::Mode;
-use yog_installer_core::selection::Selection;
+use yog_installer_core::selection::{Intent, Selection};
 
 /// The journal, in the Installer's cache.
 const FILE: &str = yog_ids::concatcp!("pending", yog_ids::sep::DOT, yog_ids::Format::Data.ext());
@@ -18,6 +18,9 @@ pub struct Pending {
     pub selection: Selection,
     pub mode: Mode,
     pub keep_downloads: bool,
+    #[serde(default)]
+    #[data(default)]
+    pub intent: Intent,
 }
 
 fn path(home: &Home) -> PathBuf {

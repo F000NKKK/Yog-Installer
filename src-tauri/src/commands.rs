@@ -23,7 +23,7 @@ use yog_installer_core::overview::{self, ComponentView, ProductView};
 use yog_installer_core::ownership::{Ownership, OwnershipChange};
 use yog_installer_core::progress::{CANCELLED, Event};
 use yog_installer_core::releases;
-use yog_installer_core::selection::{Change, Selection, Why};
+use yog_installer_core::selection::{Change, Intent, Selection, Why};
 use yog_installer_core::selfupdate::{self, Then};
 use yog_installer_core::versioned::Planning;
 
@@ -173,6 +173,7 @@ fn plan_of(
     state: &AppState,
     product: &str,
     selection: &Selection,
+    intent: Intent,
 ) -> Result<(PreparedPlan, String), String> {
     let channel = state.channel();
     let planning = Planning {
@@ -182,7 +183,7 @@ fn plan_of(
         parallel: &channel.latest.parallel,
         ownership: &Ownership::read(state.home()?)?,
     };
-    let (plan, reasons) = planning.build_for_release(product, selection)?;
+    let (plan, reasons) = planning.build_for_intent(product, selection, intent)?;
     let token = fingerprint::of(&planning, product, selection, &plan)?;
     Ok((
         PreparedPlan {
@@ -199,6 +200,7 @@ pub async fn plan(
     state: Shared<'_>,
     product: String,
     selection: Selection,
+    intent: Option<Intent>,
 ) -> Result<PlanView, String> {
     let state = Arc::clone(&state);
     blocking(move || {
@@ -209,7 +211,7 @@ pub async fn plan(
                 reasons,
             },
             fingerprint,
-        ) = plan_of(&state, &product, &selection)?;
+        ) = plan_of(&state, &product, &selection, intent.unwrap_or_default())?;
         let catalog = &channel.catalog;
         let (conflicts, compatibility_error) = match overview::conflicts(catalog, &plan, &[]) {
             Ok(conflicts) => (conflicts, None),
@@ -323,17 +325,20 @@ pub async fn apply(
     mode: Mode,
     keep_downloads: bool,
     expected_fingerprint: String,
+    intent: Option<Intent>,
 ) -> Result<(), String> {
     let state = Arc::clone(&state);
     blocking(move || {
         let operation = state.operations.start()?;
-        let (prepared, token) = plan_of(&state, &product, &selection)?;
+        let intent = intent.unwrap_or_default();
+        let (prepared, token) = plan_of(&state, &product, &selection, intent)?;
         fingerprint::verify(&expected_fingerprint, &token)?;
         let journal = Pending {
             product: product.clone(),
             selection,
             mode,
             keep_downloads,
+            intent,
         };
         run(
             app,
@@ -358,7 +363,7 @@ pub async fn resume(app: AppHandle, state: Shared<'_>) -> Result<(), String> {
     blocking(move || {
         let operation = state.operations.start()?;
         let p = pending::read(state.home()?).ok_or("nothing to go on with")?;
-        let (prepared, _) = plan_of(&state, &p.product, &p.selection)?;
+        let (prepared, _) = plan_of(&state, &p.product, &p.selection, p.intent)?;
         run(
             app,
             &state,
@@ -593,11 +598,12 @@ fn upgrade_apt(
     engine::apply(catalog, &transition.stage, Mode::default(), false, &context)?;
     let staged = state.installed(catalog)?;
     transition.verify(&staged, &Ownership::read(home)?, false)?;
-    let changes = vec![Change::Update {
+    let mut changes = vec![Change::Update {
         id: product_id.into(),
         from: package.version.clone(),
         to: expected.version().into(),
     }];
+    changes.extend_from_slice(transition.retirements());
     let target = overview::scope_versions(
         catalog,
         product_id,
@@ -621,9 +627,13 @@ fn upgrade_apt(
     hooks.stop(&context)?;
     cancel.check()?;
     apt::upgrade(product, release, expected, &package.version, cancel)?;
-    let changed = transition.finish(&state.installed(catalog)?, &Ownership::read(home)?)?;
-    Ownership::commit(home, &changed)?;
-    hooks.start(&context)
+    transition.complete(
+        catalog,
+        &state.installed(catalog)?,
+        &Ownership::read(home)?,
+        &context,
+        hooks,
+    )
 }
 
 #[tauri::command]

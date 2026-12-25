@@ -1,3 +1,4 @@
+import { updateManagedProduct } from "./operations/updateManaged";
 import { useCatalogText } from "./locales/catalogText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, DialogHost, NotificationHost, Tab, confirmDialog, notify, resolvedLocale, useLocale, useT } from "substrate-platform-ui";
@@ -84,16 +85,7 @@ export default function App() {
       }
       return;
     }
-    await guard(api.selectionOf(p.id).then((selection) =>
-      api.plan(p.id, selection).then((plan) => {
-        const update = plan.changes.find((change) => change.id === p.id);
-        if (update?.kind !== "update" || update.to !== p.latest) {
-          load(false);
-          throw new Error("The installation plan changed. Review it and try again.");
-        }
-        return api.apply(p.id, selection, settings.mode, settings.keepDownloads, plan.fingerprint);
-      }),
-    ));
+    await guard(updateManagedProduct(p, settings.mode, settings.keepDownloads, () => { load(false); }));
   }
 
   async function uninstall(p: Product) {

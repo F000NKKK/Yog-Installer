@@ -4,7 +4,7 @@ use crate::machine::detect::Found;
 use crate::plans::compat::{Needs, RELEASE_MANIFEST, ReleaseManifest, meets};
 use crate::plans::engine::Plan;
 use crate::plans::ownership::{Ownership, OwnershipChange};
-use crate::plans::selection::{self, Change, Selection, Why};
+use crate::plans::selection::{self, Change, Intent, Selection, Why};
 use crate::sources::catalog::Catalog;
 use crate::sources::releases::Release;
 use std::collections::BTreeMap;
@@ -26,12 +26,44 @@ pub struct AptTransition {
     to: String,
     previous: Ownership,
     target: Selection,
+    retirements: Vec<Change>,
 }
 
 impl AptTransition {
     /// Exact profile selection activated only after the package manager succeeds.
     pub fn target_selection(&self) -> &Selection {
         &self.target
+    }
+
+    /// Only exclusively owned, obsolete managed instances may be retired.
+    pub fn retirements(&self) -> &[Change] {
+        &self.retirements
+    }
+
+    /// The package is installed and the maintenance lease has stopped the
+    /// exact previous services. Publish the new profile before retiring its
+    /// old files; a cleanup failure must not invalidate the new bindings.
+    pub fn complete(
+        &self,
+        catalog: &Catalog,
+        installed: &[Found],
+        ownership: &Ownership,
+        context: &crate::install::Context,
+        hooks: crate::plans::lifecycle::Transition<'_>,
+    ) -> Result<(), String> {
+        let changed = self.finish(installed, ownership)?;
+        Ownership::commit(context.home, &changed)?;
+        let cleanup = crate::plans::engine::retire_after_apt(catalog, &self.retirements, context);
+        let restart = hooks.start(context);
+        match (cleanup, restart) {
+            (Ok(()), result) => result,
+            (Err(error), Ok(())) => Err(format!(
+                "Product and new profile updated; old component cleanup failed: {error}"
+            )),
+            (Err(error), Err(service)) => Err(format!(
+                "Product and new profile updated; old component cleanup failed: {error}; {service}"
+            )),
+        }
     }
 
     /// Check actual inventory again after staging and after the package
@@ -161,6 +193,41 @@ impl Planning<'_> {
     ) -> Result<(Plan, BTreeMap<String, Why>), String> {
         let needs = self.release_needs(product, crate::plans::overview::read_release_manifest)?;
         self.build_with_needs(product, selection, &needs)
+    }
+
+    pub fn build_for_intent(
+        &self,
+        product: &str,
+        selection: &Selection,
+        intent: Intent,
+    ) -> Result<(Plan, BTreeMap<String, Why>), String> {
+        if intent == Intent::Modify {
+            return self.build_for_release(product, selection);
+        }
+        let needs = self.release_needs(product, crate::plans::overview::read_release_manifest)?;
+        self.build_upgrade_with_needs(
+            product,
+            &needs,
+            crate::plans::overview::read_release_manifest,
+        )
+    }
+
+    pub(crate) fn build_upgrade_with_needs(
+        &self,
+        product: &str,
+        needs: &Needs,
+        read: impl FnMut(&str, &crate::sources::releases::Asset) -> Result<ReleaseManifest, String>,
+    ) -> Result<(Plan, BTreeMap<String, Why>), String> {
+        let selection = self.upgrade_selection(product, needs);
+        let (mut plan, reasons) =
+            self.build_with_release_metadata(product, &selection, needs, read)?;
+        // An installation without an ownership receipt may use tools outside
+        // the inferred profile. Rebind it, but do not delete unknown files.
+        if self.ownership.recorded(product).is_none() {
+            plan.changes
+                .retain(|change| !matches!(change, Change::Remove { .. }));
+        }
+        Ok((plan, reasons))
     }
 
     pub fn build(&self, product: &str, selection: &Selection) -> Result<Plan, String> {
@@ -365,91 +432,57 @@ impl Planning<'_> {
             ownership: self.ownership,
         };
         let needs = future.release_needs(product, read)?;
-        if needs.requires.is_empty() {
+        if needs.requires.is_empty() && needs.supports.is_none() {
             return Ok(None);
         }
-        let mut target = self
-            .ownership
-            .selection(self.catalog, product, self.installed);
-        // Only install target-required components (and their dependencies), not
-        // unrelated workloads. An explicit package upgrade authorizes the new
-        // required bindings, but not deletion of existing physical versions.
-        let mut selected = Selection {
-            checked: needs.requires.keys().cloned().collect(),
-            derived_components: needs.requires.keys().cloned().collect(),
-            ..Default::default()
-        };
-        let wanted = selected.components(self.catalog);
-        for id in &wanted {
-            if let Some(pins) = target.versions.get(id) {
-                let compatible = pins
-                    .iter()
-                    .filter(|v| needs.requires.get(id).is_none_or(|req| meets(v, req)))
-                    .cloned()
-                    .collect::<std::collections::BTreeSet<_>>();
-                if !compatible.is_empty() {
-                    if let Some(derived) = target.derived_versions.get(id) {
-                        selected.derived_versions.insert(
-                            id.clone(),
-                            derived.intersection(&compatible).cloned().collect(),
-                        );
-                    }
-                    selected.versions.insert(id.clone(), compatible);
-                }
+        // A system package update reconciles the complete existing
+        // profile, including new workload dependencies. Keep compatible
+        // ordinary tools in place during this stage: only a missing tool
+        // or a new isolated version can safely be installed beforehand.
+        let mut stage_newest = self.newest.clone();
+        for found in self.installed.iter().filter(|found| {
+            self.catalog.component(&found.id).is_some()
+                && !self.parallel_component(&found.id)
+                && self.compatible_pin(&found.id, &found.version, &needs)
+        }) {
+            if stage_newest
+                .get(&found.id)
+                .is_none_or(|r| r.version != found.version)
+            {
+                stage_newest.insert(found.id.clone(), Release::bare(&found.version));
             }
         }
-        let (mut stage, _) = future.build_with_needs(product, &selected, &needs)?;
+        let future = Planning {
+            newest: &stage_newest,
+            ..future
+        };
+        let selection = future.upgrade_selection(product, &needs);
+        let (mut stage, _) = future.build_upgrade_with_needs(
+            product,
+            &needs,
+            crate::plans::overview::read_release_manifest,
+        )?;
         if stage
             .changes
             .iter()
             .any(|change| matches!(change, Change::Update { .. }))
         {
-            return Err("The system-managed upgrade requires replacing a shared component. Update it explicitly before upgrading the product.".into());
+            return Err("The system-managed upgrade requires replacing a non-isolated component before the package manager can succeed.".into());
         }
-        stage
-            .changes
-            .retain(|change| matches!(change, Change::Install { .. }));
-        // No old profile or package is touched by staging. Only the exact
-        // target's selected component versions are merged after APT succeeds.
-        let normalized = stage
+        let target = stage
             .ownership
             .take()
             .and_then(|own| own.selection)
-            .unwrap_or(selected);
-        // A stage-created mandatory binding must not turn a previous
-        // manually checked component into a disposable automatic one.
-        for id in normalized.derived_components {
-            if !target.checked.contains(&id) || target.derived_components.contains(&id) {
-                target.derived_components.insert(id);
-            }
-        }
-        target.checked.extend(normalized.checked);
-        for (id, versions) in normalized.derived_versions {
-            target
-                .derived_versions
-                .entry(id)
-                .or_default()
-                .extend(versions);
-        }
-        for (id, mut versions) in normalized.versions {
-            if let Some(previous) = target.versions.get(&id)
-                && let Some(derived) = target.derived_versions.get(&id)
-            {
-                versions.extend(previous.intersection(derived).cloned());
-            }
-            target.versions.insert(id, versions);
-        }
-        // The target's active version is present after APT. Obsolete
-        // automatic versions retain ownership until ordinary cleanup.
-        for (id, version) in stage.profile_versions.iter().flatten() {
-            if id != product && self.parallel_component(id) {
-                target
-                    .versions
-                    .entry(id.clone())
-                    .or_default()
-                    .insert(version.clone());
-            }
-        }
+            .unwrap_or(selection);
+        let retirements = stage
+            .changes
+            .iter()
+            .filter(|c| matches!(c, Change::Remove { .. }))
+            .cloned()
+            .collect();
+        stage
+            .changes
+            .retain(|change| matches!(change, Change::Install { .. }));
         Ok(Some(AptTransition {
             stage,
             product: product.into(),
@@ -457,6 +490,7 @@ impl Planning<'_> {
             to: to.into(),
             previous: self.ownership.clone(),
             target,
+            retirements,
         }))
     }
 

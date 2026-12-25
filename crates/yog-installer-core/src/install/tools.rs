@@ -19,19 +19,23 @@ fn args(list: &[&str]) -> Vec<String> {
 
 /// rustup, installed first when the machine has none.
 fn rustup(id: &str, ctx: &Context) -> Result<PathBuf, String> {
+    rustup_with_download(id, ctx, |url, destination| {
+        crate::sources::download::download(url, destination, None, ctx.cancel, &|_, _| {})
+    })
+}
+
+fn rustup_with_download(
+    id: &str,
+    ctx: &Context,
+    download: impl FnOnce(&str, &std::path::Path) -> Result<(), String>,
+) -> Result<PathBuf, String> {
     let rustup = ctx.cargo_bin.join(platform::exe("rustup"));
     if rustup.is_file() {
         return Ok(rustup);
     }
     let host = platform::rustup_host().ok_or("Rust has no toolchain for this platform")?;
     let init = ctx.home.cache_dir().join(platform::exe("rustup-init"));
-    crate::sources::download::download(
-        &rustup_init_url(host),
-        &init,
-        None,
-        ctx.cancel,
-        &|_, _| {},
-    )?;
+    download(&rustup_init_url(host), &init)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -41,11 +45,23 @@ fn rustup(id: &str, ctx: &Context) -> Result<PathBuf, String> {
     // Just rustup: the toolchain comes next, as its own step.
     run::tool(
         &init,
-        &args(&["-y", "--default-toolchain", "none", "--profile", "minimal"]),
+        &args(&[
+            "-y",
+            "--default-toolchain",
+            "none",
+            "--profile",
+            "minimal",
+            "--no-modify-path",
+        ]),
         ctx.cancel,
         &ctx.output(id),
     )?;
     let _ = std::fs::remove_file(&init);
+    if !rustup.is_file() || !ctx.cargo_bin.join(platform::exe("cargo")).is_file() {
+        return Err(
+            "Rustup bootstrap did not install rustup and cargo in the selected Cargo home.".into(),
+        );
+    }
     Ok(rustup)
 }
 
@@ -336,6 +352,134 @@ mod tests {
         super::super::remove(&item, "1.0.0", &old, None, &ctx).unwrap();
         assert!(!old.exists());
         assert!(new.is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn missing_rust_bootstraps_absolute_tools_before_installing_exact_channel() {
+        use super::*;
+        use crate::plans::progress::{Cancel, Event};
+        let dir = tempfile::tempdir().unwrap();
+        let home = yog_home::Home::at(dir.path().join("home"));
+        let cancel = Cancel::default();
+        let sink = |_: Event| {};
+        let bin = dir.path().join("cargo/bin");
+        let ctx = Context {
+            home: &home,
+            cancel: &cancel,
+            sink: &sink,
+            cargo_bin: bin.clone(),
+        };
+        assert!(!bin.exists());
+        let installed = rustup_with_download("rust", &ctx, |url, init| {
+            assert_eq!(url, rustup_init_url(platform::rustup_host().unwrap()));
+            std::fs::create_dir_all(init.parent().unwrap()).unwrap();
+            let script = format!(
+                r#"#!/bin/sh
+mkdir -p '{}'
+printf '%s\n' "$*" > '{}/bootstrap'
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/calls"\n' '{}' > '{}/rustup'
+printf '#!/bin/sh\nexit 0\n' > '{}/cargo'
+chmod +x '{}/rustup' '{}/cargo'
+"#,
+                bin.display(),
+                bin.display(),
+                bin.display(),
+                bin.display(),
+                bin.display(),
+                bin.display(),
+                bin.display()
+            );
+            std::fs::write(init, script).map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert_eq!(installed, bin.join("rustup"));
+        assert_eq!(
+            std::fs::read_to_string(bin.join("bootstrap"))
+                .unwrap()
+                .trim(),
+            "-y --default-toolchain none --profile minimal --no-modify-path"
+        );
+        toolchain("rust", "1.100.0", &ctx).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(bin.join("calls")).unwrap().trim(),
+            "toolchain install 1.100.0 --profile minimal"
+        );
+    }
+
+    #[test]
+    #[ignore = "downloads Rust into an explicitly isolated, empty Cargo/Rustup home"]
+    fn fresh_machine_bootstraps_rust_and_installs_a_cargo_tool_without_path() {
+        use super::*;
+        use crate::plans::progress::{Cancel, Event};
+        let root = PathBuf::from(std::env::var_os("YOG_RUSTUP_TEST_ROOT").expect("isolated root"));
+        assert!(root.starts_with(std::env::temp_dir()));
+        let cargo = root.join("cargo");
+        assert_eq!(
+            std::env::var_os("CARGO_HOME"),
+            Some(cargo.clone().into_os_string())
+        );
+        assert_eq!(
+            std::env::var_os("RUSTUP_HOME"),
+            Some(root.join("rustup").into_os_string())
+        );
+        assert!(!cargo.join("bin").join(platform::exe("rustup")).exists());
+        assert!(
+            !std::process::Command::new("rustc")
+                .arg("--version")
+                .output()
+                .is_ok_and(|o| o.status.success())
+        );
+        let home = yog_home::Home::at(root.join("installer"));
+        let cancel = Cancel::default();
+        let sink = |_: Event| {};
+        let ctx = Context {
+            home: &home,
+            cancel: &cancel,
+            sink: &sink,
+            cargo_bin: cargo.join("bin"),
+        };
+        toolchain("rust.toolchain", "1.100.0", &ctx).unwrap();
+        let source = root.join("example");
+        std::fs::create_dir_all(source.join("src")).unwrap();
+        std::fs::write(
+            source.join("Cargo.toml"),
+            r#"[package]
+name = "example-tool"
+version = "1.0.0"
+edition = "2024"
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            source.join("src/main.rs"),
+            r#"fn main() { println!("example-tool 1.0.0"); }"#,
+        )
+        .unwrap();
+        let tool = CargoInstall {
+            item_id: "example",
+            executable: "example-tool",
+            identity: None,
+            version: "1.0.0",
+            command: vec![
+                "+1.100.0".into(),
+                "install".into(),
+                "--offline".into(),
+                "--path".into(),
+                source.to_string_lossy().into_owned(),
+                "--target-dir".into(),
+                source.join("target").to_string_lossy().into_owned(),
+            ],
+            ctx: &ctx,
+        }
+        .isolated(&home.component_dir("example", "1.0.0"))
+        .unwrap();
+        let output = std::process::Command::new(tool).output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "example-tool 1.0.0"
+        );
     }
 
     #[test]
