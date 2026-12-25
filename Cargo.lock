@@ -5116,7 +5116,7 @@ dependencies = [
 
 [[package]]
 name = "yog-installer"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -5138,7 +5138,7 @@ dependencies = [
 
 [[package]]
 name = "yog-installer-core"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "dirs",
  "flate2",

@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.1.2]
+
+- Offer the latest supported minor and patch in each major; retain installed and exact selected versions.
+- Retire unused managed tool versions only after successful installation, profile commit and service readiness.
+- Track automatically selected versions independently of explicit pins, and validate catalog-declared required archive files.
+- Finish hashing and downloading archive trailers after extraction reaches its format end marker, rather than reporting an interrupted installation.
+
+[Release notes](docs/releases/2.1.2.md).
+
 ## [2.1.1]
 
 - Upgrade the editor with its automatic base requirements and preserve shared or explicitly retained components.
