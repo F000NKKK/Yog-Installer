@@ -1,12 +1,26 @@
 import { useCatalogText } from "../locales/catalogText";
 import { useState } from "react";
 import { CheckField, SearchField, useT } from "substrate-platform-ui";
-import type { Component, Group, Why } from "../api";
+import type { Component, ComponentVersion, Group, VersionChoices, Why } from "../api";
 import { formatBytes } from "../format";
 import { clearable } from "./useModify";
 
+/** Retain installed and selected exact versions, even outside the compact offer. */
+function versionRows(component: Component, chosen: string[], choices: VersionChoices | undefined, on: boolean): ComponentVersion[] {
+  const visible = component.versions.filter(version => version.installed ||
+    (on && (chosen.includes(version.version) || choices?.offered.includes(version.version))));
+  if (on) {
+    for (const version of chosen) {
+      if (!visible.some(row => row.version === version)) {
+        visible.push({ version, installed: component.installed === version, published: false });
+      }
+    }
+  }
+  return visible;
+}
+
 /** Individual components: searchable, by group, a checkbox each. */
-export function ComponentsTab({ components, groups, reasons, onSet, versions, requiredVersions, onSetVersion }: { components: Component[]; groups: Group[]; reasons: Record<string, Why>; onSet: (id: string, on: boolean, why: Why | undefined) => void; versions: Record<string, string[]>; requiredVersions?: Record<string, string[]>; onSetVersion: (id: string, version: string, on: boolean, defaultVersion: string | null) => void }) {
+export function ComponentsTab({ components, groups, reasons, onSet, versions, requiredVersions, choices, supportedComponents, onSetVersion }: { components: Component[]; groups: Group[]; reasons: Record<string, Why>; onSet: (id: string, on: boolean, why: Why | undefined) => void; versions: Record<string, string[]>; requiredVersions?: Record<string, string[]>; choices?: Record<string, VersionChoices>; supportedComponents?: Record<string, string> | null; onSetVersion: (id: string, version: string, on: boolean, defaultVersion: string | null) => void }) {
   const t = useT();
   const text = useCatalogText();
   const [query, setQuery] = useState("");
@@ -25,23 +39,38 @@ export function ComponentsTab({ components, groups, reasons, onSet, versions, re
             {members.map((c) => {
               const why = reasons[c.id];
               const on = why !== undefined;
-              const chosen = versions[c.id] ?? (c.latest ? [c.latest] : c.installed ? [c.installed] : []);
+              const options = choices?.[c.id];
+              const supported = !supportedComponents || c.id in supportedComponents;
+              const required = requiredVersions?.[c.id] ?? [];
+              const defaultVersion = options?.offered[0] ?? c.installed;
+              const chosen = [...new Set([...(versions[c.id] ?? (defaultVersion ? [defaultVersion] : [])), ...required])];
+              const rows = c.versions.length || options ? versionRows(c, chosen, options, on) : [];
+              const latest = options ? options.offered[0] : c.versions.length ? undefined : c.latest;
               return (
                 <div key={c.id}>
                 <label className="yi-component" title={text(c, "description")}>
-                  <input type="checkbox" checked={on} disabled={on && !clearable(why)} onChange={(e) => onSet(c.id, e.target.checked, why)} />
+                  <input type="checkbox" checked={on} disabled={on ? !clearable(why) : !supported} onChange={(e) => onSet(c.id, e.target.checked, why)} />
                   <span className="yi-component-name">{text(c, "name")}</span>
                   <span className={`yi-component-meta${c.requiredVersion ? " is-incompatible" : ""}`}>
-                    {c.installed ? t("installed {version}", { version: c.installed }) : (c.latest ?? "")}
+                    {c.installed ? t("installed {version}", { version: c.installed }) : (supported ? latest ?? "" : "")}
+                    {!supported ? ` · ${t("Not supported for this product")}` : ""}
                     {c.requiredVersion ? ` · ${t("requires {version} or newer", { version: c.requiredVersion })}` : ""}
                     {c.versions.length === 0 && c.size ? ` · ${formatBytes(c.size)}` : ""}
                   </span>
                 </label>
-                {on && c.versions.length > 0 && <div className="yi-component-versions" aria-label={t("Component versions")}>
-                  {c.versions.map((v) => <CheckField key={v.version} checked={chosen.includes(v.version)}
-                    disabled={chosen.includes(v.version) && (chosen.length === 1 || requiredVersions?.[c.id]?.includes(v.version))}
-                    onChange={(checked) => onSetVersion(c.id, v.version, checked, chosen[0] ?? c.latest ?? c.installed)}
-                    label={<span>{v.version}{v.minimumRust && <span className="yi-component-meta"> · {t("Rust {version} or newer", { version: v.minimumRust })}</span>}{v.installed && <span className="yi-component-meta"> · {t("Installed")}</span>}</span>} />)}
+                {rows.length > 0 && <div className="yi-component-versions" aria-label={t("Component versions")}>
+                  {rows.map(v => {
+                    const checked = on && chosen.includes(v.version);
+                    const compatible = supported && (options?.compatible.includes(v.version) ?? false);
+                    const canAdd = compatible && v.published;
+                    return <CheckField key={v.version} checked={checked}
+                      disabled={!on || (checked ? chosen.length === 1 || required.includes(v.version) : !canAdd)}
+                      onChange={(value) => onSetVersion(c.id, v.version, value, chosen[0] ?? defaultVersion)}
+                      label={<span>{v.version}{v.minimumRust && <span className="yi-component-meta"> · {t("Rust {version} or newer", { version: v.minimumRust })}</span>}
+                        {v.installed && <span className="yi-component-meta"> · {t("Installed")}</span>}
+                        {(!supported || (options && !compatible)) && <span className="yi-component-meta is-incompatible"> · {t("Not supported for this product")}</span>}
+                        {!v.published && <span className="yi-component-meta"> · {t("Not available for new installation")}</span>}</span>} />;
+                  })}
                 </div>}
                 </div>
               );

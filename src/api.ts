@@ -129,6 +129,12 @@ export type Why =
   | { kind: "chosen" }
   | { kind: "requiredBy"; component: string };
 
+/** Presentation-only recommendations; exact SDK releases remain resolvable. */
+export interface VersionChoices {
+  offered: string[];
+  compatible: string[];
+}
+
 export interface PlanView {
   fingerprint: string;
   changes: Change[];
@@ -136,6 +142,7 @@ export interface PlanView {
   reasons: Record<string, Why>;
   resolvedVersions?: Record<string, string>;
   supportedComponents?: Record<string, string> | null;
+  versionChoices?: Record<string, VersionChoices>;
   resolvedInstances?: Record<string, string[]>;
   derivedVersions?: Record<string, string[]>;
   downloadBytes: number;

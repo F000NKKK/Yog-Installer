@@ -37,4 +37,30 @@ describe("independently versioned components", () => {
     expect(html.match(/disabled=""/g)).toHaveLength(1);
   });
 
+  it("keeps all offered majors, installed legacy rows, and exact SDK pins without exposing other patches", () => {
+    const versions = [
+      { version: "3.6.1", installed: false, published: true },
+      { version: "3.6.0", installed: false, published: true },
+      { version: "2.9.3", installed: false, published: true },
+      { version: "2.2.0", installed: true, published: false },
+      { version: "1.5.7", installed: false, published: true },
+      { version: "1.2.4", installed: false, published: true },
+      { version: "0.8.1", installed: false, published: true },
+    ];
+    const html = renderToStaticMarkup(<ComponentsTab components={[{ ...component, versions, installed: "2.2.0" }]}
+      groups={[{ id: "sdk", name: "SDKs" }]} reasons={{ [component.id]: { kind: "chosen" } }}
+      onSet={() => {}} onSetVersion={() => {}}
+      versions={{ [component.id]: ["1.2.4", "0.6.5"] }}
+      requiredVersions={{ [component.id]: ["1.2.4", "0.6.5"] }}
+      choices={{ [component.id]: { offered: ["3.6.1", "2.9.3", "1.5.7"], compatible: ["3.6.1", "2.9.3", "1.5.7", "1.2.4", "0.6.5"] } }} />);
+    for (const version of ["3.6.1", "2.9.3", "2.2.0", "1.5.7", "1.2.4", "0.6.5"]) {
+      expect(html).toContain(version);
+    }
+    for (const version of ["3.6.0", "0.8.1"]) expect(html).not.toContain(version);
+    expect(html).toContain("Not supported for this product");
+    expect(html).toContain("Not available for new installation");
+    expect(html.match(/checked=""/g)).toHaveLength(3);
+    expect(html.match(/disabled=""/g)).toHaveLength(3);
+  });
+
 });

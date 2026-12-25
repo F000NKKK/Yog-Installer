@@ -70,6 +70,7 @@ pub struct PlanView {
     supported_components: Option<BTreeMap<String, String>>,
     resolved_instances: BTreeMap<String, std::collections::BTreeSet<String>>,
     derived_versions: BTreeMap<String, std::collections::BTreeSet<String>>,
+    version_choices: BTreeMap<String, yog_installer_core::plans::version_choices::VersionChoices>,
     download_bytes: u64,
     conflicts: Vec<Conflict>,
     compatibility_error: Option<String>,
@@ -166,6 +167,7 @@ struct PreparedPlan {
     channel: Arc<ChannelSnapshot>,
     plan: Plan,
     reasons: BTreeMap<String, Why>,
+    version_choices: BTreeMap<String, yog_installer_core::plans::version_choices::VersionChoices>,
 }
 
 /// What installing `selection` for `product` takes.
@@ -183,13 +185,15 @@ fn plan_of(
         parallel: &channel.latest.parallel,
         ownership: &Ownership::read(state.home()?)?,
     };
-    let (plan, reasons) = planning.build_for_intent(product, selection, intent)?;
+    let (plan, reasons, version_choices) =
+        planning.build_for_intent_with_choices(product, selection, intent)?;
     let token = fingerprint::of(&planning, product, selection, &plan)?;
     Ok((
         PreparedPlan {
             channel,
             plan,
             reasons,
+            version_choices,
         },
         token,
     ))
@@ -209,6 +213,7 @@ pub async fn plan(
                 channel,
                 plan,
                 reasons,
+                version_choices,
             },
             fingerprint,
         ) = plan_of(&state, &product, &selection, intent.unwrap_or_default())?;
@@ -223,6 +228,7 @@ pub async fn plan(
             reasons,
             resolved_versions: plan.profile_versions.clone().unwrap_or_default(),
             supported_components: plan.supported_components.clone(),
+            version_choices,
             resolved_instances: plan.profile_instances.clone().unwrap_or_default(),
             derived_versions: plan
                 .ownership
@@ -455,6 +461,7 @@ pub async fn repair(app: AppHandle, state: Shared<'_>, product: String) -> Resul
                     channel,
                     plan,
                     reasons: BTreeMap::new(),
+                    version_choices: BTreeMap::new(),
                 },
                 mode: Mode::default(),
                 keep_downloads: false,
@@ -494,6 +501,7 @@ pub async fn uninstall(app: AppHandle, state: Shared<'_>, product: String) -> Re
                 product,
                 prepared: PreparedPlan {
                     reasons: BTreeMap::new(),
+                    version_choices: BTreeMap::new(),
                     channel,
                     plan: Plan {
                         changes,

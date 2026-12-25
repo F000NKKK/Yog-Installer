@@ -120,6 +120,13 @@ impl AptTransition {
     }
 }
 
+/// A preview combines the executable plan and its component presentation.
+pub type PreviewPlan = (
+    Plan,
+    BTreeMap<String, Why>,
+    BTreeMap<String, super::version_choices::VersionChoices>,
+);
+
 impl Planning<'_> {
     fn parallel_component(&self, id: &str) -> bool {
         self.catalog
@@ -201,15 +208,29 @@ impl Planning<'_> {
         selection: &Selection,
         intent: Intent,
     ) -> Result<(Plan, BTreeMap<String, Why>), String> {
-        if intent == Intent::Modify {
-            return self.build_for_release(product, selection);
-        }
+        self.build_for_intent_with_choices(product, selection, intent)
+            .map(|(plan, reasons, _)| (plan, reasons))
+    }
+
+    /// The display projection uses the same verified requirements as the plan.
+    pub fn build_for_intent_with_choices(
+        &self,
+        product: &str,
+        selection: &Selection,
+        intent: Intent,
+    ) -> Result<PreviewPlan, String> {
         let needs = self.release_needs(product, crate::plans::overview::read_release_manifest)?;
-        self.build_upgrade_with_needs(
-            product,
-            &needs,
-            crate::plans::overview::read_release_manifest,
-        )
+        let (plan, reasons) = if intent == Intent::Modify {
+            self.build_with_needs(product, selection, &needs)?
+        } else {
+            self.build_upgrade_with_needs(
+                product,
+                &needs,
+                crate::plans::overview::read_release_manifest,
+            )?
+        };
+        let choices = self.version_choices(&needs, &plan);
+        Ok((plan, reasons, choices))
     }
 
     pub(crate) fn build_upgrade_with_needs(

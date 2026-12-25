@@ -240,3 +240,12 @@ On a machine without Rust, the dependency order installs Rustup in the
 selected Cargo home and its exact compiler channel before installing Cargo
 tools. Bootstrap does not change the user's shell PATH; subsequent commands
 use the absolute Cargo/Rustup executable paths and the planned toolchain.
+
+The Modify component list is a presentation projection of the product's exact
+release compatibility contract. It offers the newest published compatible
+minor/patch for every major, with separate preview channels. Explicit Rust
+toolchain families, unknown version schemes, and installed or selected exact
+versions remain visible. Missing or unsupported installed versions are marked
+rather than offered for new installation. Complete provider histories are
+retained for exact SDK dependencies and independently pinned versions; the
+crates.io source never offers yanked releases.

@@ -28,6 +28,10 @@ it("keeps component choices visible and Apply disabled until the compiler confli
     fingerprint: revision + ":" + selection.versions.compiler.join(","),
     changes: [{kind:"install",id:"tool",version:"2.0.0"}], selectionChanged: true, downloadBytes: 0,
     reasons: { compiler: { kind: "chosen" }, tool: { kind: "chosen" } },
+    versionChoices: {
+      compiler: { offered: ["1.100.0", "1.99.0"], compatible: ["1.100.0", "1.99.0"] },
+      tool: { offered: ["2.0.0"], compatible: ["2.0.0"] },
+    },
     compatibilityError: selection.versions.compiler.includes("1.100.0") && !metadataAvailable ? "Could not read release compatibility metadata: offline" : null,
     conflicts: selection.versions.compiler.includes("1.100.0") ? [] : [{ component: "tool", version: "2.0.0", needs: "compiler", requirement: ">=1.100", found: "1.99.0" }],
   }));
@@ -84,9 +88,12 @@ it("shows the exact release's resolved CLI version, not the global latest, and i
   const product: Product = { id: "editor", name: "Editor", description: "", installed: "2.9.0", latest: "2.9.0", updateAvailable: false, aptManaged: true, aptFromGithub: false, notesUrl: null, program: null, size: null, icon: null };
   const cli: Component = { id: "cli", name: "CLI", description: "", group: "tools", installed: "0.61.0", latest: "0.61.0", managed: true, requiredVersion: null, size: null, versions: [
     { version: "0.61.0", installed: true, published: true },
+    { version: "0.60.2", installed: false, published: true },
+    { version: "0.60.1", installed: false, published: true },
     { version: "0.60.0", installed: false, published: true },
   ]};
-  const snapshot: Snapshot = { version: "2.0.0", home: "/home/dev/.yog", cache: "/tmp", products: [product], components: [cli, { ...cli, id: "unsupported", name: "Unsupported component" }], groups: [{ id: "tools", name: "Tools" }], workloads: [], productWorkloads: [], installerUpdate: null, pending: null, news: [], problems: [] };
+  const snapshot: Snapshot = { version: "2.0.0", home: "/home/dev/.yog", cache: "/tmp", products: [product], components: [cli, { ...cli, id: "unsupported", name: "Unsupported component", installed: null, versions: [] },
+    { ...cli, id: "legacy", name: "Legacy installed component", installed: "0.61.0", versions: [{ version: "0.61.0", installed: true, published: false }] }], groups: [{ id: "tools", name: "Tools" }], workloads: [], productWorkloads: [], installerUpdate: null, pending: null, news: [], problems: [] };
   vi.spyOn(api, "selectionOf").mockResolvedValue({ workloads: [], checked: [], unchecked: [], versions: {} });
   vi.spyOn(api, "plan").mockResolvedValue({
     fingerprint: "old-release",
@@ -95,6 +102,7 @@ it("shows the exact release's resolved CLI version, not the global latest, and i
     reasons: { cli: { kind: "requiredBy", component: "editor" } },
     resolvedVersions: { cli: "0.60.0" },
     supportedComponents: { cli: ">=0.60.0, <0.61.0" },
+    versionChoices: { cli: { offered: ["0.60.2"], compatible: ["0.60.0", "0.60.2"] } },
     conflicts: [],
   });
   try {
@@ -103,14 +111,23 @@ it("shows the exact release's resolved CLI version, not the global latest, and i
     await act(async () => { await vi.advanceTimersByTimeAsync(150); });
     await act(async () => { box.querySelectorAll<HTMLButtonElement>(".yi-modify-tabs button")[1].click(); });
     expect(box.textContent).not.toContain("Unsupported component");
-    const versions = box.querySelectorAll<HTMLInputElement>(".yi-component-versions input");
-    expect(versions).toHaveLength(2);
+    expect(box.textContent).toContain("Legacy installed component");
+    expect(box.querySelectorAll<HTMLInputElement>(".yi-component input")[1].disabled).toBe(true);
+    const legacy = box.querySelectorAll(".yi-component-versions")[1];
+    expect(legacy?.textContent).toContain("Not available for new installation");
+    expect(legacy?.querySelector("input")?.disabled).toBe(true);
+    const versions = box.querySelector(".yi-component-versions")!.querySelectorAll<HTMLInputElement>("input");
+    expect(versions).toHaveLength(3);
     expect(versions[0].checked).toBe(false);
-    expect(versions[1].checked).toBe(true);
+    expect(versions[0].disabled).toBe(true);
+    expect(box.textContent).toContain("Not supported for this product");
+    expect(box.textContent).not.toContain("0.60.1");
+    expect(versions[2].checked).toBe(true);
     expect(box.querySelector<HTMLInputElement>(".yi-component input")?.disabled).toBe(true);
     await act(async () => { versions[0].click(); });
+    await act(async () => { versions[1].click(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(150); });
-    expect(api.plan).toHaveBeenLastCalledWith("editor", expect.objectContaining({ versions: { cli: ["0.60.0", "0.61.0"] } }));
+    expect(api.plan).toHaveBeenLastCalledWith("editor", expect.objectContaining({ versions: { cli: ["0.60.0", "0.60.2"] } }));
   } finally {
     await act(async () => { root.unmount(); });
     box.remove();

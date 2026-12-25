@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type PlanView, type Selection, type Why } from "../api";
+import { api, type PlanView, type Selection, type VersionChoices, type Why } from "../api";
 
 /** How long the plan waits for more clicks before it's asked again. */
 const REPLAN_DELAY_MS = 150;
@@ -16,6 +16,7 @@ export function useModify(product: string) {
   const [error, setError] = useState<unknown>(null);
   const [lastReasons, setLastReasons] = useState<Record<string, Why>>({});
   const [lastSupport, setLastSupport] = useState<Record<string, string> | null>(null);
+  const [lastChoices, setLastChoices] = useState<Record<string, VersionChoices>>({});
 
   useEffect(() => {
     let current = true;
@@ -23,6 +24,7 @@ export function useModify(product: string) {
     setPlanned(null);
     setLastReasons({});
     setLastSupport(null);
+    setLastChoices({});
     api.selectionOf(product).then(
       (s) => { if (current) setSelection(s); },
       (e) => { if (current) setError(e); },
@@ -41,6 +43,7 @@ export function useModify(product: string) {
           setPlanned({ product, selection, request, value: p });
           setLastReasons(p.reasons);
           setLastSupport(p.supportedComponents ?? null);
+          setLastChoices(p.versionChoices ?? {});
           setError(null);
         },
         (e) => { if (current) setError(e); },
@@ -76,7 +79,7 @@ export function useModify(product: string) {
       return { ...s, versions: { ...s.versions, [id]: versions }, ...(s.derivedVersions || Object.keys(derived).length ? { derivedVersions: derived } : {}) };
     });
 
-  return { selection, plan, reasons: lastReasons, supportedComponents: lastSupport, error, toggleWorkload, setComponent, setVersion, replan: () => setRequest(n => n + 1) };
+  return { selection, plan, reasons: lastReasons, supportedComponents: lastSupport, versionChoices: lastChoices, error, toggleWorkload, setComponent, setVersion, replan: () => setRequest(n => n + 1) };
 }
 
 /** Whether a component in for `why` can be cleared by hand. */

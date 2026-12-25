@@ -11,6 +11,7 @@ pub mod ownership;
 pub mod progress;
 pub mod selection;
 mod upgrade;
+pub mod version_choices;
 mod version_scoped;
 pub mod versioned;
 

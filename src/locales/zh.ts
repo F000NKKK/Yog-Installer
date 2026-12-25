@@ -2,6 +2,8 @@ import { ZH, registerTranslations } from "substrate-platform-ui";
 import type { ru } from "./ru";
 
 export const zh = {
+  "Not supported for this product": "此产品不支持",
+  "Not available for new installation": "不可用于新安装",
   "Yog Installer": "Yog 安装程序",
   "Notifications": "通知",
   "No notifications.": "暂无通知。",
