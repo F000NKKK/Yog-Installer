@@ -342,6 +342,32 @@ impl Planning<'_> {
             .collect();
         let mut ordinary = selection::changes(self.catalog, &wanted, self.installed, &newest);
         ordinary.retain(|c| !self.parallel_component(c.id()));
+        // Retaining a receipt is not a successful installation if its declared files are absent.
+        let mut archive_issues = Vec::new();
+        for found in self
+            .installed
+            .iter()
+            .filter(|f| wanted.contains(&f.id) && !self.parallel_component(&f.id))
+        {
+            if ordinary.iter().any(|change| change.id() == found.id) {
+                continue;
+            }
+            if let Some(issue) = self.archive_issue(found) {
+                if self.newest.get(&found.id).is_some_and(|release| {
+                    release.version == found.version && !release.assets.is_empty()
+                }) {
+                    ordinary.push(Change::Install {
+                        id: found.id.clone(),
+                        version: found.version.clone(),
+                    });
+                } else {
+                    archive_issues.push(format!(
+                        "{} {}: {issue}. Repair or choose an available version.",
+                        found.id, found.version
+                    ));
+                }
+            }
+        }
         Ownership::protect(
             &mut ordinary,
             &self
@@ -358,6 +384,7 @@ impl Planning<'_> {
             releases: BTreeMap::new(),
             rust_toolchains: BTreeMap::new(),
             compiler_conflicts: Vec::new(),
+            archive_issues,
             profile_versions: None,
             profile_instances: None,
             supported_components: supported,
@@ -552,6 +579,7 @@ impl Planning<'_> {
             releases: BTreeMap::new(),
             rust_toolchains: BTreeMap::new(),
             compiler_conflicts: Vec::new(),
+            archive_issues: Vec::new(),
             profile_versions: None,
             profile_instances: None,
             supported_components: None,
@@ -666,7 +694,7 @@ impl Planning<'_> {
         let installed = self
             .installed
             .iter()
-            .filter(|f| f.id == id)
+            .filter(|f| f.id == id && self.archive_issue(f).is_none())
             .map(|f| &f.version);
         published
             .chain(installed)
@@ -725,6 +753,10 @@ impl Planning<'_> {
         Ok(())
     }
 
+    fn archive_issue(&self, found: &Found) -> Option<String> {
+        self.catalog.component(&found.id)?.archive_issue(found)
+    }
+
     fn add_instances(
         &self,
         id: &str,
@@ -757,18 +789,27 @@ impl Planning<'_> {
             if !valid_version(version) {
                 return Err("Invalid component version.".into());
             }
-            if self
+            let found = self
                 .installed
                 .iter()
-                .any(|f| f.id == id && &f.version == version)
-            {
+                .find(|f| f.id == id && &f.version == version);
+            let issue = found.and_then(|f| self.archive_issue(f));
+            if found.is_some() && issue.is_none() {
                 continue;
             }
             let release = self
                 .parallel
                 .get(id)
-                .and_then(|list| list.iter().find(|r| &r.version == version))
-                .ok_or("Selected component version is not available.")?;
+                .and_then(|list| list.iter().find(|r| &r.version == version));
+            let Some(release) = release else {
+                if let Some(issue) = issue {
+                    plan.archive_issues.push(format!(
+                        "{id} {version}: {issue}. Repair or choose an available version."
+                    ));
+                    continue;
+                }
+                return Err("Selected component version is not available.".into());
+            };
             let change = Change::Install {
                 id: id.into(),
                 version: version.clone(),

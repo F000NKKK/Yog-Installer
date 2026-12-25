@@ -193,6 +193,7 @@ fn plan(cli: &str, analyzer: &str) -> Plan {
         releases: BTreeMap::new(),
         rust_toolchains: BTreeMap::new(),
         compiler_conflicts: Vec::new(),
+        archive_issues: Vec::new(),
         profile_instances: None,
         supported_components: None,
         profile_versions: Some(

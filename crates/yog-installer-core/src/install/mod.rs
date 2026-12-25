@@ -3,6 +3,7 @@
 //! rustup and cargo (`tools`).
 
 pub mod archive;
+pub(crate) mod archive_health;
 mod deb;
 #[cfg(target_os = "macos")]
 mod debuggable;
@@ -53,6 +54,7 @@ pub enum Item<'a> {
         id: &'a str,
         source: &'a Source,
         parallel_versions: bool,
+        archive_required_files: &'a [String],
     },
     Product(&'a Product),
 }
@@ -66,6 +68,15 @@ impl Item<'_> {
                 ..
             }
         )
+    }
+    pub fn archive_required_files(&self) -> &[String] {
+        match self {
+            Item::Component {
+                archive_required_files,
+                ..
+            } => archive_required_files,
+            Item::Product(_) => &[],
+        }
     }
     pub fn id(&self) -> &str {
         match self {
@@ -175,6 +186,8 @@ pub fn finish(
     {
         verify_jdk(&unpacked.staging, *major, &release.version)?;
     }
+    archive_health::verify(Some(&unpacked.staging), item.archive_required_files())
+        .map_err(|error| format!("{}: {error}", item.id()))?;
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -188,7 +201,7 @@ pub fn finish(
         }
         Item::Component { .. } => {
             let mac_jdk_home = dest.join("Contents").join("Home");
-            if !mac_jdk_home.is_dir() {
+            if !item.archive_required_files().is_empty() || !mac_jdk_home.is_dir() {
                 return Ok(dest);
             }
             #[cfg(target_os = "macos")]
@@ -346,11 +359,13 @@ mod version_tests {
             id: "development-kit",
             source: &source,
             parallel_versions: true,
+            archive_required_files: &[],
         };
         let other = Item::Component {
             id: "another-kit",
             source: &source,
             parallel_versions: true,
+            archive_required_files: &[],
         };
         let archive = dir.path().join(SOURCE_ARCHIVE);
         let file = std::fs::File::create(&archive).unwrap();
@@ -466,6 +481,7 @@ mod version_tests {
                 id: "fixture",
                 source,
                 parallel_versions: true,
+                archive_required_files: &[],
             };
             install(&item, &release, None, None, &ctx).unwrap();
         }
@@ -512,6 +528,7 @@ mod version_tests {
             id: "compiler",
             source: &source,
             parallel_versions: true,
+            archive_required_files: &[],
         };
         let rustup = bin.join(crate::machine::platform::exe("rustup"));
         let compiler = |version| {
@@ -533,6 +550,7 @@ mod version_tests {
             id: "sources",
             source: &extra,
             parallel_versions: true,
+            archive_required_files: &[],
         };
         install(&extra_item, &Release::bare("1.99.0"), None, None, &ctx).unwrap();
         let list = std::process::Command::new(&rustup)
@@ -571,6 +589,7 @@ mod version_tests {
             id: "jdk-kit",
             source: &source,
             parallel_versions: true,
+            archive_required_files: &[],
         };
         let run = |root: &Path, program: &str| {
             let path = root
@@ -652,6 +671,7 @@ mod version_tests {
             id: "jdk-kit",
             source: &java,
             parallel_versions: true,
+            archive_required_files: &[],
         };
         let archive = dir.path().join("jdk.tar.gz");
         let release = |version: &str| Release {

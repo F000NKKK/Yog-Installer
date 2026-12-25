@@ -105,7 +105,16 @@ Rust dependency resolution are implemented. Source and GitHub archive
 components may declare `parallel_versions = true`: newer versions install
 without removing the previous archive or its receipt. New source archives
 use independent component and version directories; existing receipt paths
-remain valid. The Modify window lists published and installed archive versions separately;
+remain valid. A GitHub component whose platform assets are all archives may
+declare `archive_required_files = ["lib/api.jar"]`. Paths are relative to the
+unpacked component root and must name ordinary regular files; absolute paths,
+traversal, symbolic links, Windows reparse points and duplicate paths are
+rejected. Required files are verified before the staged archive replaces any
+existing installation. A managed receipt lacking those files stays visible as
+incomplete: reselecting a published exact version schedules repair, while an
+unpublished pin must be repaired or explicitly replaced with an available
+version before committing a profile. No unrelated Git source archive is
+subject to this rule. The Modify window lists published and installed archive versions separately;
 a selection can pin multiple versions from the verified release history.
 The plan keys downloads by component and version and only removes versions
 previously selected by that product and no longer selected by any other.

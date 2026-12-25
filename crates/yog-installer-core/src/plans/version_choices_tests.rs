@@ -55,6 +55,7 @@ fn plan() -> Plan {
         releases: BTreeMap::new(),
         rust_toolchains: BTreeMap::new(),
         compiler_conflicts: Vec::new(),
+        archive_issues: Vec::new(),
         profile_versions: None,
         profile_instances: Some([("tool".into(), ["1.0.2".into(), "2.0.1".into()].into())].into()),
         supported_components: None,

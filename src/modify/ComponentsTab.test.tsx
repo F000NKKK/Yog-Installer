@@ -74,4 +74,20 @@ describe("independently versioned components", () => {
     expect(html).toContain("Pin version");
   });
 
+  it("retains the incomplete installed archive and shows available replacements", () => {
+    const versions = [
+      { version: "2.0.0", installed: false, published: true },
+      { version: "1.0.0", installed: true, published: false, archiveIssue: "Missing lib/api.jar" },
+    ];
+    const html = renderToStaticMarkup(<ComponentsTab components={[{ ...component, versions }]}
+      groups={[{ id: "sdk", name: "SDKs" }]} reasons={{ [component.id]: { kind: "chosen" } }}
+      onSet={() => {}} onSetVersion={() => {}}
+      versions={{ [component.id]: ["1.0.0"] }}
+      choices={{ [component.id]: { offered: ["2.0.0"], compatible: ["1.0.0", "2.0.0"] } }} />);
+    expect(html).toContain("Incomplete installation — repair or choose an available version");
+    expect(html).toContain("Missing lib/api.jar");
+    expect(html).toContain("1.0.0");
+    expect(html).toContain("2.0.0");
+  });
+
 });

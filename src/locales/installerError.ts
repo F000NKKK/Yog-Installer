@@ -2,6 +2,7 @@ import { isBackendMessage, messageText, t } from "substrate-platform-ui";
 import { ru } from "./ru";
 
 const FORMATTED_ERRORS = [
+  [/^(\S+) (\S+): ([\s\S]+)\. Repair or choose an available version\.$/, "{component} {version}: incomplete archive ({details}). Repair or choose an available version.", ["component", "version", "details"]],
   [/^(\S+) (\S+): exact release metadata is unavailable\.$/, "{component} {version}: exact release metadata is unavailable.", ["component", "version"]],
   [/^(\S+) (\S+): release metadata is missing\.$/, "{component} {version}: release metadata is missing.", ["component", "version"]],
   [/^(\S+) (\S+): exact dependencies do not match its catalog\.$/, "{component} {version}: exact dependencies do not match its catalog.", ["component", "version"]],

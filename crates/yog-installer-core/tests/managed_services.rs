@@ -242,6 +242,7 @@ fn plan(product: &str, tools: &[(&str, &str)]) -> Plan {
         releases: BTreeMap::new(),
         rust_toolchains: BTreeMap::new(),
         compiler_conflicts: Vec::new(),
+        archive_issues: Vec::new(),
         profile_versions: Some(profile),
         profile_instances: None,
         supported_components: None,

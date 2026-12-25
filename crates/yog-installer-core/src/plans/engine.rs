@@ -32,6 +32,7 @@ pub struct Plan {
     /// Selected compiler used to build a Cargo tool in this product plan.
     pub rust_toolchains: BTreeMap<String, String>,
     pub compiler_conflicts: Vec<Conflict>,
+    pub archive_issues: Vec<String>,
     /// Effective runtime bindings of the product being modified, not the global inventory.
     pub profile_versions: Option<BTreeMap<String, String>>,
     /// All selected instances, including older component pins used by versioned bundles.
@@ -72,6 +73,7 @@ pub fn item<'c>(catalog: &'c Catalog, id: &'c str) -> Option<Item<'c>> {
         id: &c.id,
         source: &c.source,
         parallel_versions: c.parallel_versions,
+        archive_required_files: &c.archive_required_files,
     })
 }
 
@@ -492,6 +494,7 @@ mod tests {
             releases: BTreeMap::new(),
             rust_toolchains: BTreeMap::new(),
             compiler_conflicts: Vec::new(),
+            archive_issues: Vec::new(),
             profile_versions: None,
             profile_instances: None,
             supported_components: None,
@@ -515,6 +518,7 @@ mod tests {
             releases: BTreeMap::new(),
             rust_toolchains: BTreeMap::new(),
             compiler_conflicts: Vec::new(),
+            archive_issues: Vec::new(),
             profile_versions: None,
             profile_instances: None,
             supported_components: None,
@@ -820,6 +824,7 @@ mod native_package_tests {
             releases,
             rust_toolchains: BTreeMap::new(),
             compiler_conflicts: Vec::new(),
+            archive_issues: Vec::new(),
             profile_versions: Some(BTreeMap::new()),
             profile_instances: None,
             supported_components: None,

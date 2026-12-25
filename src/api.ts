@@ -28,6 +28,7 @@ export interface ComponentVersion {
   installed: boolean;
   published: boolean;
   minimumRust?: string;
+  archiveIssue?: string;
 }
 
 /** `overview::ComponentView` — a component's line. */
@@ -39,6 +40,7 @@ export interface Component {
   group: string;
   installed: string | null;
   managed: boolean;
+  archiveIssue?: string;
   latest: string | null;
   requiredVersion: string | null;
   versions: ComponentVersion[];

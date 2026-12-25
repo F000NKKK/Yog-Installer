@@ -348,6 +348,7 @@ mod tests {
             id: "example",
             source: &source,
             parallel_versions: true,
+            archive_required_files: &[],
         };
         super::super::remove(&item, "1.0.0", &old, None, &ctx).unwrap();
         assert!(!old.exists());

@@ -286,10 +286,24 @@ pub struct Component {
     /// Additional exact Rustup channels supported by this toolchain family.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub supported_toolchains: Vec<String>,
+    /// Relative regular files expected in an unpacked GitHub release archive.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub archive_required_files: Vec<String>,
     /// Optional control protocol for this component’s exact isolated versions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lifecycle: Option<Lifecycle>,
     pub source: Source,
+}
+
+impl Component {
+    /// A managed receipt is retained even when its archive is incomplete.
+    pub fn archive_issue(&self, found: &crate::machine::detect::Found) -> Option<String> {
+        if !found.managed {
+            return None;
+        }
+        crate::install::archive_health::verify(found.path.as_deref(), &self.archive_required_files)
+            .err()
+    }
 }
 
 /// Yog Installer itself, as a product of its own channel.
@@ -564,6 +578,18 @@ impl Catalog {
             }
         }
         for component in &self.components {
+            if !component.archive_required_files.is_empty()
+                && (!matches!(&component.source, Source::Github { assets, system: None, .. }
+                    if !assets.is_empty() && assets.values().all(|name| crate::install::archive::Kind::of(name).is_some()))
+                    || !crate::install::archive_health::valid_paths(
+                        &component.archive_required_files,
+                    ))
+            {
+                return Err(format!(
+                    "catalog: {} has invalid required archive files",
+                    component.id
+                ));
+            }
             if component.version_scoped_requirements
                 && (!component.parallel_versions
                     || !matches!(component.source, Source::Github { .. } | Source::Git { .. })

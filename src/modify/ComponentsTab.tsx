@@ -53,6 +53,7 @@ export function ComponentsTab({ components, groups, reasons, onSet, versions, re
                   <span className="yi-component-name">{text(c, "name")}</span>
                   <span className={`yi-component-meta${c.requiredVersion ? " is-incompatible" : ""}`}>
                     {c.installed ? t("installed {version}", { version: c.installed }) : (supported ? latest ?? "" : "")}
+                    {c.archiveIssue && c.versions.length === 0 && <span className="is-incompatible" title={c.archiveIssue}> · {t("Incomplete installation — repair or choose an available version")}</span>}
                     {!supported ? ` · ${t("Not supported for this product")}` : ""}
                     {c.requiredVersion ? ` · ${t("requires {version} or newer", { version: c.requiredVersion })}` : ""}
                     {c.versions.length === 0 && c.size ? ` · ${formatBytes(c.size)}` : ""}
@@ -68,7 +69,8 @@ export function ComponentsTab({ components, groups, reasons, onSet, versions, re
                       disabled={!on || (checked ? chosen.length === 1 || required.includes(v.version) : !canAdd)}
                       onChange={(value) => onSetVersion(c.id, v.version, value, chosen[0] ?? defaultVersion)}
                       label={<span>{v.version}{v.minimumRust && <span className="yi-component-meta"> · {t("Rust {version} or newer", { version: v.minimumRust })}</span>}
-                        {v.installed && <span className="yi-component-meta"> · {t("Installed")}</span>}
+                        {v.installed && !v.archiveIssue && <span className="yi-component-meta"> · {t("Installed")}</span>}
+                        {v.archiveIssue && <span className="yi-component-meta is-incompatible" title={v.archiveIssue}> · {t("Incomplete installation — repair or choose an available version")}</span>}
                         {(!supported || (options && !compatible)) && <span className="yi-component-meta is-incompatible"> · {t("Not supported for this product")}</span>}
                         {!v.published && <span className="yi-component-meta"> · {t("Not available for new installation")}</span>}
                         {automatic && <span className="yi-component-meta"> · {t("Follows updates")}</span>}</span>} />

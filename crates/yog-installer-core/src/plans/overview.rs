@@ -90,6 +90,8 @@ pub struct VersionView {
     pub installed: bool,
     pub published: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_issue: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_rust: Option<String>,
 }
 
@@ -106,6 +108,8 @@ pub struct ComponentView {
     pub installed: Option<String>,
     /// Installed by the Installer (it can update and remove it).
     pub managed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_issue: Option<String>,
     pub latest: Option<String>,
     /// A compatibility floor the installed version does not meet, if any.
     pub required_version: Option<String>,
@@ -132,6 +136,7 @@ pub fn components(
                 id: &c.id,
                 source: &c.source,
                 parallel_versions: c.parallel_versions,
+                archive_required_files: &c.archive_required_files,
             };
             ComponentView {
                 id: c.id.clone(),
@@ -142,12 +147,13 @@ pub fn components(
                 versions: if c.parallel_versions
                     && catalog.rust_children_follow_family(&c.id).is_none()
                 {
-                    version_views(&c.id, installed, parallel)
+                    version_views(c, installed, parallel)
                 } else {
                     Vec::new()
                 },
                 installed: have.map(|f| f.version.clone()),
                 managed: have.is_some_and(|f| f.managed),
+                archive_issue: have.and_then(|f| c.archive_issue(f)),
                 latest: newest.map(|r| r.version.clone()),
                 required_version: c
                     .minimum_version
@@ -167,30 +173,34 @@ pub fn components(
 }
 
 fn version_views(
-    id: &str,
+    component: &crate::catalog::Component,
     installed: &[Found],
     parallel: &BTreeMap<String, Vec<Release>>,
 ) -> Vec<VersionView> {
-    let mut versions: BTreeMap<String, (bool, bool, Option<String>)> = BTreeMap::new();
-    for found in installed.iter().filter(|f| f.id == id) {
-        versions.entry(found.version.clone()).or_default().0 = true;
+    let id = &component.id;
+    let mut versions: BTreeMap<String, VersionView> = BTreeMap::new();
+    let empty = |version: &str| VersionView {
+        version: version.into(),
+        installed: false,
+        published: false,
+        minimum_rust: None,
+        archive_issue: None,
+    };
+    for found in installed.iter().filter(|f| &f.id == id) {
+        let entry = versions
+            .entry(found.version.clone())
+            .or_insert_with(|| empty(&found.version));
+        entry.installed = true;
+        entry.archive_issue = component.archive_issue(found);
     }
     for release in parallel.get(id).into_iter().flatten() {
-        let entry = versions.entry(release.version.clone()).or_default();
-        entry.1 = true;
-        entry.2 = release.rust_version.clone();
+        let entry = versions
+            .entry(release.version.clone())
+            .or_insert_with(|| empty(&release.version));
+        entry.published = true;
+        entry.minimum_rust = release.rust_version.clone();
     }
-    let mut out: Vec<_> = versions
-        .into_iter()
-        .map(
-            |(version, (installed, published, minimum_rust))| VersionView {
-                version,
-                installed,
-                published,
-                minimum_rust,
-            },
-        )
-        .collect();
+    let mut out: Vec<_> = versions.into_values().collect();
     out.sort_by(|a, b| crate::plans::compat::compare(&b.version, &a.version));
     out
 }
@@ -221,6 +231,9 @@ pub(crate) fn conflicts_with(
     installed: &[Found],
     mut read: impl FnMut(&str, &crate::sources::releases::Asset) -> Result<ReleaseManifest, String>,
 ) -> Result<Vec<Conflict>, String> {
+    if let Some(issue) = plan.archive_issues.first() {
+        return Err(issue.clone());
+    }
     let legacy;
     let (versions, releases) = if let Some(versions) = &plan.profile_versions {
         (versions, &plan.compatibility_releases)

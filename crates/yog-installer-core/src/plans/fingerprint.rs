@@ -17,6 +17,7 @@ struct Preview<'a> {
     releases: Vec<(&'a (String, String), &'a Release)>,
     rust_toolchains: &'a std::collections::BTreeMap<String, String>,
     compiler_conflicts: &'a [super::compat::Conflict],
+    archive_issues: &'a [String],
     profile_versions: &'a Option<std::collections::BTreeMap<String, String>>,
     profile_instances:
         &'a Option<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>,
@@ -45,6 +46,7 @@ pub fn of(
         releases: plan.releases.iter().collect(),
         rust_toolchains: &plan.rust_toolchains,
         compiler_conflicts: &plan.compiler_conflicts,
+        archive_issues: &plan.archive_issues,
         profile_versions: &plan.profile_versions,
         profile_instances: &plan.profile_instances,
         supported_components: &plan.supported_components,
