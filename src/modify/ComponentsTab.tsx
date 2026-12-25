@@ -1,6 +1,6 @@
 import { useCatalogText } from "../locales/catalogText";
 import { useState } from "react";
-import { CheckField, SearchField, useT } from "substrate-platform-ui";
+import { Button, CheckField, SearchField, useT } from "substrate-platform-ui";
 import type { Component, ComponentVersion, Group, VersionChoices, Why } from "../api";
 import { formatBytes } from "../format";
 import { clearable } from "./useModify";
@@ -20,7 +20,7 @@ function versionRows(component: Component, chosen: string[], choices: VersionCho
 }
 
 /** Individual components: searchable, by group, a checkbox each. */
-export function ComponentsTab({ components, groups, reasons, onSet, versions, requiredVersions, choices, supportedComponents, onSetVersion }: { components: Component[]; groups: Group[]; reasons: Record<string, Why>; onSet: (id: string, on: boolean, why: Why | undefined) => void; versions: Record<string, string[]>; requiredVersions?: Record<string, string[]>; choices?: Record<string, VersionChoices>; supportedComponents?: Record<string, string> | null; onSetVersion: (id: string, version: string, on: boolean, defaultVersion: string | null) => void }) {
+export function ComponentsTab({ components, groups, reasons, onSet, versions, requiredVersions, automaticVersions, choices, supportedComponents, onSetVersion }: { components: Component[]; groups: Group[]; reasons: Record<string, Why>; onSet: (id: string, on: boolean, why: Why | undefined) => void; versions: Record<string, string[]>; requiredVersions?: Record<string, string[]>; automaticVersions?: Record<string, string[]>; choices?: Record<string, VersionChoices>; supportedComponents?: Record<string, string> | null; onSetVersion: (id: string, version: string, on: boolean, defaultVersion: string | null) => void }) {
   const t = useT();
   const text = useCatalogText();
   const [query, setQuery] = useState("");
@@ -63,13 +63,17 @@ export function ComponentsTab({ components, groups, reasons, onSet, versions, re
                     const checked = on && chosen.includes(v.version);
                     const compatible = supported && (options?.compatible.includes(v.version) ?? false);
                     const canAdd = compatible && v.published;
-                    return <CheckField key={v.version} checked={checked}
+                    const automatic = checked && automaticVersions?.[c.id]?.includes(v.version) && !required.includes(v.version);
+                    return <div key={v.version} className="yi-version-row"><CheckField checked={checked}
                       disabled={!on || (checked ? chosen.length === 1 || required.includes(v.version) : !canAdd)}
                       onChange={(value) => onSetVersion(c.id, v.version, value, chosen[0] ?? defaultVersion)}
                       label={<span>{v.version}{v.minimumRust && <span className="yi-component-meta"> · {t("Rust {version} or newer", { version: v.minimumRust })}</span>}
                         {v.installed && <span className="yi-component-meta"> · {t("Installed")}</span>}
                         {(!supported || (options && !compatible)) && <span className="yi-component-meta is-incompatible"> · {t("Not supported for this product")}</span>}
-                        {!v.published && <span className="yi-component-meta"> · {t("Not available for new installation")}</span>}</span>} />;
+                        {!v.published && <span className="yi-component-meta"> · {t("Not available for new installation")}</span>}
+                        {automatic && <span className="yi-component-meta"> · {t("Follows updates")}</span>}</span>} />
+                        {automatic && compatible && <Button variant="ghost" onClick={() => onSetVersion(c.id, v.version, true, v.version)}>{t("Pin version")}</Button>}
+                      </div>;
                   })}
                 </div>}
                 </div>

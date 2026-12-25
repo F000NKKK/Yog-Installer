@@ -21,3 +21,6 @@ mod version_scoped_tests;
 
 #[cfg(test)]
 mod release_support_tests;
+
+#[cfg(test)]
+mod automatic_versions_tests;

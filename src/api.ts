@@ -106,6 +106,7 @@ export interface Selection {
   checked: string[];
   versions: Record<string, string[]>;
   derivedVersions?: Record<string, string[]>;
+  automaticVersions?: Record<string, string[]>;
   derivedComponents?: string[];
 }
 
@@ -145,6 +146,7 @@ export interface PlanView {
   versionChoices?: Record<string, VersionChoices>;
   resolvedInstances?: Record<string, string[]>;
   derivedVersions?: Record<string, string[]>;
+  automaticVersions?: Record<string, string[]>;
   downloadBytes: number;
   conflicts: Conflict[];
   compatibilityError?: string | null;

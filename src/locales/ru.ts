@@ -6,6 +6,8 @@ import { RU, registerTranslations } from "substrate-platform-ui";
  * catalog's names and descriptions are translated here too, by their English.
  */
 export const ru = {
+  "Follows updates": "Следует обновлениям",
+  "Pin version": "Закрепить версию",
   "Not supported for this product": "Не поддерживается этим продуктом",
   "Not available for new installation": "Недоступно для новой установки",
   "Yog Installer": "Yog Installer",

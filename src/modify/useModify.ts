@@ -76,7 +76,13 @@ export function useModify(product: string) {
         derived[id] = without(derived[id], version);
         if (!derived[id].length) delete derived[id];
       }
-      return { ...s, versions: { ...s.versions, [id]: versions }, ...(s.derivedVersions || Object.keys(derived).length ? { derivedVersions: derived } : {}) };
+      // Editing exact version checkboxes is an explicit pin decision for
+      // this component. Stop following the previous automatic default.
+      const automatic = { ...(s.automaticVersions ?? {}), ...(plan?.automaticVersions ?? {}) };
+      delete automatic[id];
+      return { ...s, versions: { ...s.versions, [id]: versions },
+        ...(s.derivedVersions || Object.keys(derived).length ? { derivedVersions: derived } : {}),
+        ...(s.automaticVersions || plan?.automaticVersions ? { automaticVersions: automatic } : {}) };
     });
 
   return { selection, plan, reasons: lastReasons, supportedComponents: lastSupport, versionChoices: lastChoices, error, toggleWorkload, setComponent, setVersion, replan: () => setRequest(n => n + 1) };

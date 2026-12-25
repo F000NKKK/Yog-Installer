@@ -63,4 +63,15 @@ describe("independently versioned components", () => {
     expect(html.match(/disabled=""/g)).toHaveLength(3);
   });
 
+  it("offers an explicit pin action even when the automatic default is the only checked version", () => {
+    const html = renderToStaticMarkup(<ComponentsTab components={[component]} groups={[{ id: "sdk", name: "SDKs" }]}
+      reasons={{ [component.id]: { kind: "chosen" } }} onSet={() => {}}
+      versions={{ [component.id]: ["2.0.0"] }}
+      automaticVersions={{ [component.id]: ["2.0.0"] }}
+      choices={{ [component.id]: { offered: ["2.0.0"], compatible: ["1.0.0", "2.0.0"] } }}
+      onSetVersion={() => {}} />);
+    expect(html).toContain("Follows updates");
+    expect(html).toContain("Pin version");
+  });
+
 });

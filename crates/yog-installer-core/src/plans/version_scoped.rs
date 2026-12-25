@@ -43,14 +43,23 @@ pub(super) fn expand(
         else {
             continue;
         };
+        let defaulted = !selection.versions.contains_key(&id);
         let versions = selection
             .versions
             .entry(id.clone())
-            .or_insert_with(|| latest(planning, &id, active.selection_requirement(&id).as_deref()));
+            .or_insert_with(|| latest(planning, &id, active.selection_requirement(&id).as_deref()))
+            .clone();
         if versions.is_empty() {
             return Err(format!("Select at least one version of {id}."));
         }
-        for version in versions.clone() {
+        if defaulted {
+            if active.requires.contains_key(&id) {
+                selection.record_derived_versions(&id);
+            } else {
+                selection.record_automatic_versions(&id);
+            }
+        }
+        for version in versions {
             let release = release(planning, &id, &version)?;
             let dependencies = dependencies(component, release, &mut read)?;
             for (dependency, exact) in dependencies {

@@ -301,3 +301,52 @@ fn missing_or_non_exact_bundle_metadata_rejects_plan() {
     );
     assert!(result.err().unwrap().contains("must be exact"));
 }
+
+#[test]
+fn default_versioned_bundle_root_follows_updates_but_keeps_exact_dependencies_derived() {
+    let catalog = Catalog::parse(CATALOG).unwrap();
+    let ownership = Ownership::default();
+    let newest = [("editor".into(), Release::bare("1.0.0"))].into();
+    let parallel = [
+        ("kit".into(), vec![kit("2.0.0"), kit("1.0.0")]),
+        (
+            "compiler".into(),
+            vec![Release::bare("2.0.0"), Release::bare("1.0.0")],
+        ),
+        ("analyzer".into(), vec![Release::bare("0.1.0")]),
+    ]
+    .into();
+    let planning = Planning {
+        catalog: &catalog,
+        installed: &[],
+        newest: &newest,
+        parallel: &parallel,
+        ownership: &ownership,
+    };
+    let (plan, _) = planning
+        .build_with_release_metadata(
+            "editor",
+            &Selection {
+                checked: ["kit".into()].into(),
+                ..Selection::default()
+            },
+            &Needs::default(),
+            descriptor,
+        )
+        .unwrap();
+    let normalized = plan.ownership.unwrap().selection.unwrap();
+    assert_eq!(
+        normalized.automatic_versions["kit"],
+        ["2.0.0".into()].into()
+    );
+    assert_eq!(
+        normalized.derived_versions["compiler"],
+        ["2.0.0".into()].into()
+    );
+    assert_eq!(
+        normalized.derived_versions["analyzer"],
+        ["0.1.0".into()].into()
+    );
+    assert!(!normalized.automatic_versions.contains_key("compiler"));
+    assert!(!normalized.derived_versions.contains_key("kit"));
+}

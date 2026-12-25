@@ -352,6 +352,7 @@ impl Planning<'_> {
         normal
             .versions
             .retain(|id, _| wanted.contains(id) && self.parallel_component(id));
+        normal.prune_automatic_versions();
         let mut plan = Plan {
             changes: Vec::new(),
             releases: BTreeMap::new(),
@@ -714,10 +715,12 @@ impl Planning<'_> {
             }
         }
         self.add_instances(id, selection, plan, requirement.as_deref())?;
-        if defaulted && needs.requires.contains_key(id) {
-            selection
-                .derived_versions
-                .insert(id.into(), selection.versions[id].clone());
+        if defaulted {
+            if needs.requires.contains_key(id) {
+                selection.record_derived_versions(id);
+            } else {
+                selection.record_automatic_versions(id);
+            }
         }
         Ok(())
     }

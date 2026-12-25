@@ -108,7 +108,7 @@ export function ModifyWindow({ product, snapshot, settings, onSettings, onApply,
           {error != null && <p className="yi-op-error">{installerError(error)}</p>}
           {plan?.compatibilityError && <p className="yi-op-error">{installerError(plan.compatibilityError)}</p>}
           {selection && page === "workloads" && <WorkloadsTab workloads={workloads} chosen={selection.workloads} onToggle={toggleWorkload} />}
-          {selection && page === "components" && <ComponentsTab components={visibleComponents} groups={snapshot.groups} reasons={reasons} onSet={setComponent} versions={displayedVersions} requiredVersions={plan?.derivedVersions ?? selection?.derivedVersions} choices={versionChoices} supportedComponents={supportedComponents} onSetVersion={setVersion} />}
+          {selection && page === "components" && <ComponentsTab components={visibleComponents} groups={snapshot.groups} reasons={reasons} onSet={setComponent} versions={displayedVersions} requiredVersions={plan?.derivedVersions ?? selection?.derivedVersions} automaticVersions={plan?.automaticVersions ?? selection?.automaticVersions} choices={versionChoices} supportedComponents={supportedComponents} onSetVersion={setVersion} />}
           {page === "languages" && <LanguagePacksTab />}
           {page === "locations" && (
             <LocationsTab home={snapshot.home} cache={snapshot.cache} keepDownloads={settings.keepDownloads} onKeepDownloads={(keepDownloads) => onSettings({ ...settings, keepDownloads })} />

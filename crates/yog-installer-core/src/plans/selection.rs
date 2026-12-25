@@ -33,6 +33,12 @@ pub struct Selection {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[data(default)]
     pub derived_versions: BTreeMap<String, BTreeSet<String>>,
+    /// Versions chosen automatically when an optional component was selected
+    /// without an exact version. Old receipts lack this provenance and their
+    /// pins are intentionally treated as explicit.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[data(default)]
+    pub automatic_versions: BTreeMap<String, BTreeSet<String>>,
     /// Components selected only because a previous product release required them.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     #[data(default)]
@@ -40,6 +46,32 @@ pub struct Selection {
 }
 
 impl Selection {
+    /// Record the initial version choice without conflating optional defaults
+    /// with exact dependency pins that must remain locked in Modify.
+    pub(super) fn record_automatic_versions(&mut self, id: &str) {
+        if let Some(versions) = self.versions.get(id).cloned() {
+            self.automatic_versions.insert(id.into(), versions);
+        }
+    }
+
+    pub(super) fn record_derived_versions(&mut self, id: &str) {
+        if let Some(versions) = self.versions.get(id).cloned() {
+            self.derived_versions.insert(id.into(), versions);
+        }
+    }
+
+    /// Keep provenance only for versions that are still present in the profile.
+    pub(super) fn prune_automatic_versions(&mut self) {
+        self.automatic_versions.retain(|id, versions| {
+            if let Some(selected) = self.versions.get(id) {
+                versions.retain(|version| selected.contains(version));
+            } else {
+                versions.clear();
+            }
+            !versions.is_empty()
+        });
+    }
+
     /// What's installed, as checkboxes: a workload is checked when all it
     /// requires is there; every other installed component is checked.
     pub fn of_installed(catalog: &Catalog, product: &str, installed: &[Found]) -> Self {
@@ -302,11 +334,39 @@ mod tests {
         let decoded: Selection = yog_data::read_bytes(&yog_data::to_bytes(&old)).unwrap();
         assert_eq!(decoded.checked, old.checked);
         assert!(decoded.versions.is_empty());
+        assert!(decoded.automatic_versions.is_empty());
         let from_toml: Selection =
             toml::from_str("workloads = []\nunchecked = []\nchecked = [\"yog.sdk.loader\"]\n")
                 .unwrap();
         assert_eq!(from_toml.checked, old.checked);
         assert!(from_toml.versions.is_empty());
+        assert!(from_toml.automatic_versions.is_empty());
+    }
+
+    #[test]
+    fn prior_versioned_selections_preserve_exact_pins_without_inventing_automatic_provenance() {
+        #[derive(yog_data::Schema)]
+        struct PriorSelection {
+            workloads: BTreeSet<String>,
+            unchecked: BTreeSet<String>,
+            checked: BTreeSet<String>,
+            versions: BTreeMap<String, BTreeSet<String>>,
+            derived_versions: BTreeMap<String, BTreeSet<String>>,
+            derived_components: BTreeSet<String>,
+        }
+        let old = PriorSelection {
+            workloads: BTreeSet::new(),
+            unchecked: BTreeSet::new(),
+            checked: ["sdk".into()].into(),
+            versions: [("sdk".into(), ["0.7.0-beta.10".into()].into())].into(),
+            derived_versions: [("tool".into(), ["0.1.0".into()].into())].into(),
+            derived_components: ["tool".into()].into(),
+        };
+        let decoded: Selection = yog_data::read_bytes(&yog_data::to_bytes(&old)).unwrap();
+        assert_eq!(decoded.versions, old.versions);
+        assert_eq!(decoded.derived_versions, old.derived_versions);
+        assert_eq!(decoded.derived_components, old.derived_components);
+        assert!(decoded.automatic_versions.is_empty());
     }
 
     #[test]

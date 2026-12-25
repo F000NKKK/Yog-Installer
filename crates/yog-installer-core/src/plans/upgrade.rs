@@ -18,7 +18,11 @@ impl Planning<'_> {
         for id in std::mem::take(&mut selection.derived_components) {
             selection.checked.remove(&id);
         }
-        for (id, derived) in std::mem::take(&mut selection.derived_versions) {
+        // Only known automatically selected versions follow newer compatible
+        // releases. Legacy and explicitly selected exact pins remain pinned.
+        let automatic = std::mem::take(&mut selection.automatic_versions);
+        let derived = std::mem::take(&mut selection.derived_versions);
+        for (id, derived) in automatic.into_iter().chain(derived) {
             if let Some(versions) = selection.versions.get_mut(&id) {
                 versions.retain(|v| !derived.contains(v));
             }

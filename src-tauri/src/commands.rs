@@ -70,6 +70,7 @@ pub struct PlanView {
     supported_components: Option<BTreeMap<String, String>>,
     resolved_instances: BTreeMap<String, std::collections::BTreeSet<String>>,
     derived_versions: BTreeMap<String, std::collections::BTreeSet<String>>,
+    automatic_versions: BTreeMap<String, std::collections::BTreeSet<String>>,
     version_choices: BTreeMap<String, yog_installer_core::version_choices::VersionChoices>,
     download_bytes: u64,
     conflicts: Vec<Conflict>,
@@ -236,6 +237,13 @@ pub async fn plan(
                 .and_then(|own| own.selection.as_ref())
                 .unwrap_or(&selection)
                 .derived_versions
+                .clone(),
+            automatic_versions: plan
+                .ownership
+                .as_ref()
+                .and_then(|own| own.selection.as_ref())
+                .unwrap_or(&selection)
+                .automatic_versions
                 .clone(),
             download_bytes: plan.download_size(catalog),
             conflicts,

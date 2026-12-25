@@ -253,3 +253,10 @@ versions remain visible. Missing or unsupported installed versions are marked
 rather than offered for new installation. Complete provider histories are
 retained for exact SDK dependencies and independently pinned versions; the
 crates.io source never offers yanked releases.
+
+A profile records automatic optional-version defaults separately from explicit
+exact pins and SDK-derived constraints. Upgrade re-resolves only automatic
+defaults and derived constraints; Modify retains the chosen versions. An
+explicit version checkbox edit or Pin version action fixes that component's
+selected versions. Receipts predating automatic provenance retain their exact
+pins conservatively; the Installer never guesses whether the user made them.
