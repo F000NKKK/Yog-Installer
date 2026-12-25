@@ -287,3 +287,14 @@ store credentials, or automatically sign the user out. No token is written to an
 returned to the frontend. Authorization is restricted to the public
 `api.github.com` HTTPS API and never forwarded across redirects.
 See [official CLI documentation](https://cli.github.com/manual/gh_auth_login).
+
+### ZIP file permissions
+
+ZIP file modes are recorded in the central directory, not the local file
+headers consumed by a streaming extractor. ZIP installations in both download
+modes therefore complete and verify the existing cache file first, then unpack
+it with central-directory metadata into the staging directory. Executable
+permissions on regular files are preserved on Unix without setting special
+privilege bits; ordinary data does not become executable. No second compressed
+copy is needed in the Installer's normal path. Tar archives remain streamed.
+An incomplete or corrupt ZIP cannot replace an existing installation.

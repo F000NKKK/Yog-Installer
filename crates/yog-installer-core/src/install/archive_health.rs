@@ -253,6 +253,115 @@ source = { kind = "github", repo = "owner/repo", assets = { "linux-x86_64" = "ki
         assert_eq!(fs::read(path.join("lib/api.jar")).unwrap(), b"good");
     }
     #[cfg(unix)]
+    fn install_zip_from_cache(bytes: &[u8], required_file: &str, executable_paths: &[&str]) {
+        use sha2::{Digest, Sha256};
+        use std::os::unix::fs::PermissionsExt;
+        let catalog = Catalog::parse(&FIXTURE.replace("lib/api.jar", required_file)).unwrap();
+        for mode in [
+            engine::Mode::InstallWhileDownloading,
+            engine::Mode::DownloadAllThenInstall,
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let home = yog_home::Home::at(temp.path().join("home"));
+            let cancel = crate::plans::progress::Cancel::default();
+            let sink = |_event| {};
+            let context = install::Context {
+                home: &home,
+                cancel: &cancel,
+                sink: &sink,
+                cargo_bin: temp.path().join("bin"),
+            };
+            let mut release = release("1.0.0");
+            release.assets[0].url = "offline://no-network".into();
+            release.assets[0].size = bytes.len() as u64;
+            release.assets[0].sha256 = Some(crate::sources::http::hex(&Sha256::digest(bytes)));
+            let cached = home.cache_dir().join("example.sdk/1.0.0/kit.zip");
+            fs::create_dir_all(cached.parent().unwrap()).unwrap();
+            fs::write(&cached, bytes).unwrap();
+            let plan = engine::Plan {
+                changes: vec![Change::Install {
+                    id: "example.sdk".into(),
+                    version: "1.0.0".into(),
+                }],
+                releases: BTreeMap::from([(("example.sdk".into(), "1.0.0".into()), release)]),
+                rust_toolchains: BTreeMap::new(),
+                compiler_conflicts: Vec::new(),
+                archive_issues: Vec::new(),
+                profile_versions: None,
+                profile_instances: None,
+                supported_components: None,
+                compatibility_releases: BTreeMap::new(),
+                ownership: None,
+            };
+            engine::apply(&catalog, &plan, mode, false, &context).unwrap();
+            let root = home.component_dir("example.sdk", "1.0.0");
+            for executable in executable_paths {
+                let m = fs::metadata(root.join(executable))
+                    .unwrap()
+                    .permissions()
+                    .mode();
+                assert_eq!(m & 0o777, 0o755, "{executable}: {mode:?}");
+            }
+            assert_eq!(
+                fs::metadata(root.join(required_file))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o111,
+                0
+            );
+            assert!(
+                !cached.exists(),
+                "cache removed after successful installation"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn installer_zip_preserves_executable_modes_in_both_download_modes() {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, mode) in [
+            ("kit/build.sh", 0o755),
+            ("kit/fabric/gradlew", 0o755),
+            ("kit/lib/api.jar", 0o644),
+        ] {
+            writer
+                .start_file(
+                    name,
+                    zip::write::SimpleFileOptions::default().unix_permissions(mode),
+                )
+                .unwrap();
+            writer.write_all(b"fixture").unwrap();
+        }
+        install_zip_from_cache(
+            &writer.finish().unwrap().into_inner(),
+            "lib/api.jar",
+            &["build.sh", "fabric/gradlew"],
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "requires locally downloaded public Loader SDK archive"]
+    fn published_loader_zip_installs_executable_scripts() {
+        let archive = fs::read(std::env::var("YOG_ARCHIVE_FIXTURE").unwrap()).unwrap();
+        install_zip_from_cache(
+            &archive,
+            "java-api/build/libs/yog-java-api.jar",
+            &[
+                "build.sh",
+                "fabric/gradlew",
+                "fabric/modern/gradlew",
+                "forge/gradlew",
+                "forge/modern/gradlew",
+                "neoforge/gradlew",
+                "neoforge/modern/gradlew",
+            ],
+        );
+    }
+
+    #[cfg(unix)]
     #[test]
     fn required_files_cannot_be_links_or_under_linked_directories() {
         let dir = tempfile::tempdir().unwrap();

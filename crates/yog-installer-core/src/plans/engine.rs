@@ -395,6 +395,12 @@ fn stream_in(
     ) else {
         return Ok(None);
     };
+    // ZIP executable permissions live in the central directory, unavailable
+    // in the local headers. Use the existing verified cache for ZIP rather
+    // than extracting it prematurely. Tar formats still stream concurrently.
+    if unpack.kind == archive::Kind::Zip {
+        return Ok(None);
+    }
     let dest = cache_path(ctx, the.id(), release, &asset.name);
     let _ = std::fs::remove_dir_all(&unpack.staging);
     ctx.sink.event(installing.clone());

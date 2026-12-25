@@ -1,9 +1,8 @@
-//! Unpacking archives as a stream — zip, tar.gz, tar.xz, tar.zst — so a download is
-//! unpacked while it arrives; never outside the folder they go into,
-//! optionally without the one folder they're all in.
+//! Unpacking archives into a staging directory, optionally dropping their top folder.
+//! Tar formats stream as they arrive; ZIP uses its central directory to retain modes.
 
-use crate::plans::progress::Cancel;
-use std::io::Read;
+use crate::plans::progress::{CANCELLED, Cancel};
+use std::io::{Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 
 /// How an archive is packed, by its name.
@@ -42,12 +41,24 @@ pub fn unpack(
     cancel: &Cancel,
 ) -> Result<(), String> {
     let file = std::fs::File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
-    unpack_stream(std::io::BufReader::new(file), kind, dest, strip, cancel)
-        .map_err(|e| format!("{}: {e}", archive.display()))
+    let reader = std::io::BufReader::new(file);
+    let result = if kind == Kind::Zip {
+        std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+        unzip(reader, dest, strip, cancel)
+    } else {
+        unpack_stream(reader, kind, dest, strip, cancel)
+    };
+    result.map_err(|error| {
+        if error == CANCELLED {
+            error
+        } else {
+            format!("{}: {error}", archive.display())
+        }
+    })
 }
 
-/// Unpacks what `reader` gives, as it gives it, into `dest`; `strip`:
-/// without the top folder every entry is in.
+/// Unpacks what `reader` gives into `dest`; `strip` drops the top folder.
+/// ZIP readers must be temporarily spooled to access the central directory.
 pub fn unpack_stream(
     reader: impl Read,
     kind: Kind,
@@ -57,7 +68,7 @@ pub fn unpack_stream(
 ) -> Result<(), String> {
     std::fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     match kind {
-        Kind::Zip => unzip(reader, dest, strip, cancel),
+        Kind::Zip => spool_zip(reader, dest, strip, cancel),
         Kind::TarGz => untar(flate2::read::GzDecoder::new(reader), dest, strip, cancel)
             .map_err(|e| e.to_string()),
         Kind::TarXz => untar(lzma_rust2::XzReader::new(reader, true), dest, strip, cancel)
@@ -101,32 +112,74 @@ fn untar(reader: impl Read, dest: &Path, strip: bool, cancel: &Cancel) -> std::i
     Ok(())
 }
 
-/// A zip read entry by entry from its local headers, as it streams in.
-fn unzip(mut reader: impl Read, dest: &Path, strip: bool, cancel: &Cancel) -> Result<(), String> {
-    while let Some(mut entry) =
-        zip::read::read_zipfile_from_stream(&mut reader).map_err(|e| e.to_string())?
-    {
+/// A generic ZIP stream needs a seekable backing file. The installer uses its
+/// verified download cache directly, so normal installs never spool twice.
+fn spool_zip(reader: impl Read, dest: &Path, strip: bool, cancel: &Cancel) -> Result<(), String> {
+    let mut file = tempfile::tempfile_in(dest).map_err(|error| error.to_string())?;
+    let mut buffer = vec![0u8; 64 * 1024];
+    copy_checked(reader, &mut file, &mut buffer, cancel)?;
+    file.rewind().map_err(|error| error.to_string())?;
+    unzip(file, dest, strip, cancel)
+}
+
+/// The central directory (not the local file headers) holds Unix permission
+/// bits, including the executable bit required by shell scripts and tools.
+fn unzip(
+    reader: impl Read + Seek,
+    dest: &Path,
+    strip: bool,
+    cancel: &Cancel,
+) -> Result<(), String> {
+    let mut archive = zip::ZipArchive::new(reader).map_err(|error| error.to_string())?;
+    let mut buffer = vec![0u8; 64 * 1024];
+    for index in 0..archive.len() {
         cancel.check()?;
-        let Some(to) = entry.enclosed_name().and_then(|p| inside(dest, &p, strip)) else {
+        let mut entry = archive.by_index(index).map_err(|error| error.to_string())?;
+        let Some(to) = entry
+            .enclosed_name()
+            .and_then(|path| inside(dest, &path, strip))
+        else {
             continue;
         };
         if entry.is_dir() {
-            std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(&to).map_err(|error| error.to_string())?;
             continue;
         }
         if let Some(dir) = to.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
         }
-        let mut out = std::fs::File::create(&to).map_err(|e| format!("{}: {e}", to.display()))?;
-        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        let mut out =
+            std::fs::File::create(&to).map_err(|error| format!("{}: {error}", to.display()))?;
+        copy_checked(&mut entry, &mut out, &mut buffer, cancel)?;
         #[cfg(unix)]
-        if let Some(mode) = entry.unix_mode() {
+        if entry.is_file()
+            && let Some(mode) = entry.unix_mode()
+        {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&to, std::fs::Permissions::from_mode(mode))
-                .map_err(|e| e.to_string())?;
+            // Never install special privilege or sticky bits from a ZIP.
+            out.set_permissions(std::fs::Permissions::from_mode(mode & 0o777))
+                .map_err(|error| error.to_string())?;
         }
     }
-    Ok(())
+    cancel.check()
+}
+
+fn copy_checked(
+    mut reader: impl Read,
+    mut writer: impl Write,
+    buffer: &mut [u8],
+    cancel: &Cancel,
+) -> Result<(), String> {
+    loop {
+        cancel.check()?;
+        let size = reader.read(buffer).map_err(|error| error.to_string())?;
+        if size == 0 {
+            return Ok(());
+        }
+        writer
+            .write_all(&buffer[..size])
+            .map_err(|error| error.to_string())?;
+    }
 }
 
 #[cfg(test)]
@@ -159,6 +212,97 @@ mod tests {
         assert_eq!(inside(dest, Path::new("top/"), true), None);
         assert_eq!(inside(dest, Path::new("../etc/passwd"), false), None);
         assert_eq!(inside(dest, Path::new("/etc/passwd"), false), None);
+    }
+
+    #[test]
+    fn zip_modes_require_the_central_directory() {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, mode) in [("kit/build.sh", 0o755), ("kit/data.txt", 0o644)] {
+            writer
+                .start_file(
+                    name,
+                    zip::write::SimpleFileOptions::default().unix_permissions(mode),
+                )
+                .unwrap();
+            writer.write_all(b"fixture").unwrap();
+        }
+        let bytes = writer.finish().unwrap().into_inner();
+        let mut stream = bytes.as_slice();
+        let local = zip::read::read_zipfile_from_stream(&mut stream)
+            .unwrap()
+            .unwrap();
+        assert_eq!(local.unix_mode().unwrap_or(0) & 0o111, 0);
+        drop(local);
+        let temp = tempfile::tempdir().unwrap();
+        let archive = temp.path().join("fixture.zip");
+        std::fs::write(&archive, &bytes).unwrap();
+        let cancel = Cancel::default();
+        for (name, stream) in [("stream", true), ("file", false)] {
+            let dest = temp.path().join(name);
+            if stream {
+                unpack_stream(bytes.as_slice(), Kind::Zip, &dest, true, &cancel).unwrap();
+            } else {
+                unpack(&archive, Kind::Zip, &dest, true, &cancel).unwrap();
+            }
+            for path in ["build.sh", "data.txt"] {
+                assert_eq!(std::fs::read(dest.join(path)).unwrap(), b"fixture");
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert_eq!(
+                    std::fs::metadata(dest.join("build.sh"))
+                        .unwrap()
+                        .permissions()
+                        .mode()
+                        & 0o777,
+                    0o755
+                );
+                assert_eq!(
+                    std::fs::metadata(dest.join("data.txt"))
+                        .unwrap()
+                        .permissions()
+                        .mode()
+                        & 0o777,
+                    0o644
+                );
+            }
+        }
+        let cancel = Cancel::default();
+        cancel.cancel();
+        assert_eq!(
+            unpack_stream(
+                bytes.as_slice(),
+                Kind::Zip,
+                &temp.path().join("cancel"),
+                true,
+                &cancel
+            )
+            .unwrap_err(),
+            crate::plans::progress::CANCELLED
+        );
+        assert_eq!(
+            unpack(
+                &archive,
+                Kind::Zip,
+                &temp.path().join("cancel-file"),
+                true,
+                &cancel
+            )
+            .unwrap_err(),
+            CANCELLED
+        );
+        let truncated = &bytes[..bytes.len() - 22];
+        assert!(
+            unpack_stream(
+                truncated,
+                Kind::Zip,
+                &temp.path().join("truncated"),
+                true,
+                &Cancel::default()
+            )
+            .is_err()
+        );
     }
 
     fn tar_gz() -> Vec<u8> {
