@@ -405,8 +405,9 @@ fn stream_in(
             total,
         })
     };
-    let unpack_into =
-        |pipe| archive::unpack_stream(pipe, unpack.kind, &unpack.staging, unpack.strip, ctx.cancel);
+    let unpack_into = |pipe: &mut crate::sources::download::Pipe| {
+        archive::unpack_stream(pipe, unpack.kind, &unpack.staging, unpack.strip, ctx.cancel)
+    };
     crate::sources::download::stream(
         &asset.url,
         &dest,

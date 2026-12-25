@@ -59,7 +59,7 @@ pub fn download(
         sha256,
         cancel,
         progress,
-        None::<fn(Pipe) -> Result<(), String>>,
+        None::<fn(&mut Pipe) -> Result<(), String>>,
     )
 }
 
@@ -77,7 +77,7 @@ pub fn stream<F>(
     consume: Option<F>,
 ) -> Result<(), String>
 where
-    F: FnOnce(Pipe) -> Result<(), String> + Send,
+    F: FnOnce(&mut Pipe) -> Result<(), String> + Send,
 {
     let result = std::thread::scope(|scope| {
         let (tx, consumer) = match consume {
@@ -86,11 +86,20 @@ where
                 (
                     Some(tx),
                     Some(scope.spawn(move || {
-                        f(Pipe {
+                        let mut pipe = Pipe {
                             rx,
                             chunk: Vec::new(),
                             at: 0,
-                        })
+                        };
+                        f(&mut pipe)?;
+                        // A decoder may finish at its format's end marker
+                        // before the HTTP body or archive metadata ends.
+                        // Keep reading until fetch has hashed and saved every
+                        // byte. Failure/cancellation still comes from fetch;
+                        // a failed decoder returns its own error above.
+                        std::io::copy(&mut pipe, &mut std::io::sink())
+                            .map_err(|error| error.to_string())?;
+                        Ok(())
                     })),
                 )
             }
@@ -227,6 +236,118 @@ mod tests {
     use super::*;
 
     #[test]
+    fn successful_early_consumer_does_not_interrupt_verified_download() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("archive");
+        // Archive decoders may finish before trailing metadata is read. Make
+        // the unread trailer larger than the channel so this is deterministic.
+        let bytes = vec![b'a'; CHUNK * (PIPE_DEPTH + 3)];
+        std::fs::write(&path, &bytes).unwrap();
+        let digest = hex(&Sha256::digest(&bytes));
+        stream(
+            "offline://no-network",
+            &path,
+            Some(&digest),
+            &Cancel::default(),
+            &|_, _| {},
+            Some(|pipe: &mut Pipe| {
+                let mut prefix = [0; 5];
+                pipe.read_exact(&mut prefix).unwrap();
+                assert_eq!(&prefix, b"aaaaa");
+                Ok(())
+            }),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn early_consumer_does_not_hide_unverified_or_cancelled_downloads() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("archive");
+        let bytes = vec![b'a'; CHUNK * (PIPE_DEPTH + 3)];
+        std::fs::write(&path, &bytes).unwrap();
+        let stop = |_pipe: &mut Pipe| Ok(());
+        assert!(
+            stream(
+                "offline://no-network",
+                &path,
+                Some(&"0".repeat(64)),
+                &Cancel::default(),
+                &|_, _| {},
+                Some(stop),
+            )
+            .is_err()
+        );
+        let cancel = Cancel::default();
+        cancel.cancel();
+        let digest = hex(&Sha256::digest(&bytes));
+        assert_eq!(
+            stream(
+                "offline://no-network",
+                &path,
+                Some(&digest),
+                &cancel,
+                &|_, _| {},
+                Some(stop),
+            )
+            .unwrap_err(),
+            CANCELLED
+        );
+    }
+
+    #[test]
+    fn failed_consumer_preserves_its_diagnostic() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("archive");
+        let bytes = vec![b'a'; CHUNK * (PIPE_DEPTH + 3)];
+        std::fs::write(&path, &bytes).unwrap();
+        let digest = hex(&Sha256::digest(&bytes));
+        assert_eq!(
+            stream(
+                "offline://no-network",
+                &path,
+                Some(&digest),
+                &Cancel::default(),
+                &|_, _| {},
+                Some(|_pipe: &mut Pipe| Err("archive parser failed".into()))
+            )
+            .unwrap_err(),
+            "archive parser failed"
+        );
+    }
+
+    #[test]
+    #[ignore = "requires locally downloaded public SDK archive and exact published digest"]
+    fn real_sdk_archive_streams_and_verifies() {
+        let path = std::path::PathBuf::from(std::env::var("YOG_ARCHIVE_FIXTURE").unwrap());
+        let published_digest = std::env::var("YOG_ARCHIVE_SHA256").unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let cached = temp.path().join("archive.zip");
+        std::fs::copy(path, &cached).unwrap();
+        let cancel = Cancel::default();
+        let staging = temp.path().join("staging");
+        stream(
+            "offline://no-network",
+            &cached,
+            Some(&published_digest),
+            &cancel,
+            &|_, _| {},
+            Some(|pipe: &mut Pipe| {
+                crate::install::archive::unpack_stream(
+                    pipe,
+                    crate::install::archive::Kind::Zip,
+                    &staging,
+                    true,
+                    &cancel,
+                )
+            }),
+        )
+        .unwrap();
+        assert!(std::fs::read_dir(staging).unwrap().next().is_some());
+    }
+
+    #[test]
     fn verified_cache_works_offline_for_file_and_stream() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("archive");
@@ -242,7 +363,7 @@ mod tests {
             Some(&digest),
             &cancel,
             &|_, _| {},
-            Some(|mut pipe: Pipe| {
+            Some(|pipe: &mut Pipe| {
                 let mut actual = Vec::new();
                 pipe.read_to_end(&mut actual).unwrap();
                 assert_eq!(actual, bytes);
