@@ -53,17 +53,17 @@ impl AptTransition {
     ) -> Result<(), String> {
         let changed = self.finish(installed, ownership)?;
         Ownership::commit(context.home, &changed)?;
-        let cleanup = crate::plans::engine::retire_after_apt(catalog, &self.retirements, context);
-        let restart = hooks.start(context);
-        match (cleanup, restart) {
-            (Ok(()), result) => result,
-            (Err(error), Ok(())) => Err(format!(
-                "Product and new profile updated; old component cleanup failed: {error}"
-            )),
-            (Err(error), Err(service)) => Err(format!(
-                "Product and new profile updated; old component cleanup failed: {error}; {service}"
-            )),
-        }
+        hooks.start(context)?;
+        crate::plans::retirement::retire(
+            catalog,
+            &self.retirements,
+            context,
+            0,
+            self.retirements.len(),
+        )
+        .map_err(|error| {
+            format!("Product and new profile updated; old component cleanup failed: {error}")
+        })
     }
 
     /// Check actual inventory again after staging and after the package
@@ -242,12 +242,24 @@ impl Planning<'_> {
         let selection = self.upgrade_selection(product, needs);
         let (mut plan, reasons) =
             self.build_with_release_metadata(product, &selection, needs, read)?;
-        // An installation without an ownership receipt may use tools outside
-        // the inferred profile. Rebind it, but do not delete unknown files.
-        if self.ownership.recorded(product).is_none() {
-            plan.changes
-                .retain(|change| !matches!(change, Change::Remove { .. }));
-        }
+        // A release upgrade may retire only instances actually recorded in
+        // this profile. Inferred legacy selections are not deletion authority.
+        let prior = self.ownership.recorded(product);
+        plan.changes.retain(|change| {
+            let Change::Remove { id, version } = change else {
+                return true;
+            };
+            prior.is_some_and(|prior| {
+                if self.parallel_component(id) {
+                    prior
+                        .versions
+                        .get(id)
+                        .is_some_and(|pins| pins.contains(version))
+                } else {
+                    prior.components(self.catalog).contains(id)
+                }
+            })
+        });
         Ok((plan, reasons))
     }
 

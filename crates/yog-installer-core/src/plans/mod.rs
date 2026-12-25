@@ -9,6 +9,7 @@ pub mod operation;
 pub mod overview;
 pub mod ownership;
 pub mod progress;
+mod retirement;
 pub mod selection;
 mod upgrade;
 pub mod version_choices;

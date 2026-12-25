@@ -126,19 +126,58 @@ impl Ownership {
             .into_iter()
             .flat_map(|(id, versions)| versions.into_iter().map(move |v| (id.clone(), v)))
             .collect();
-        for other in installed
-            .iter()
-            .filter(|f| f.id != product && catalog.product(&f.id).is_some())
-        {
-            let needed = self.selection(catalog, &other.id, installed);
-            instances.retain(|(id, version)| {
-                !needed
-                    .versions
-                    .get(id)
-                    .is_some_and(|versions| versions.contains(version))
-            });
-        }
+        instances.retain(|(id, version)| {
+            !self.claimed_by(catalog, installed, id, version, Some(product))
+        });
         instances
+    }
+
+    /// Recheck claims after profile commit, including recorded offline products.
+    pub(crate) fn claimed(
+        &self,
+        catalog: &Catalog,
+        installed: &[Found],
+        id: &str,
+        version: &str,
+    ) -> bool {
+        self.claimed_by(catalog, installed, id, version, None)
+    }
+
+    fn claimed_by(
+        &self,
+        catalog: &Catalog,
+        installed: &[Found],
+        id: &str,
+        version: &str,
+        except: Option<&str>,
+    ) -> bool {
+        let profiles: BTreeSet<&str> = self
+            .selections
+            .keys()
+            .map(String::as_str)
+            .chain(
+                installed
+                    .iter()
+                    .filter(|found| catalog.product(&found.id).is_some())
+                    .map(|found| found.id.as_str()),
+            )
+            .collect();
+        profiles.into_iter().any(|product| {
+            if Some(product) == except {
+                return false;
+            }
+            let selection = self.selection(catalog, product, installed);
+            selection
+                .versions
+                .get(id)
+                .is_some_and(|pins| pins.contains(version))
+                || (!selection.versions.contains_key(id)
+                    && selection.components(catalog).contains(id))
+                || self
+                    .recorded_external(product)
+                    .iter()
+                    .any(|binding| binding.id == id && binding.version == version)
+        })
     }
 
     /// Recorded selections only: lifecycle control must not guess ownership.

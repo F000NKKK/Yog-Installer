@@ -232,9 +232,13 @@ For APT, the target profile is planned in advance; missing and isolated
 instances are staged before the package manager runs. A compatible
 non-isolated installed tool is not unnecessarily replaced. The new ownership
 receipt is committed only after the actual expected package and components
-are detected. Exclusively owned obsolete instances then retire under the
-same prevalidated service maintenance transition; errors during cleanup do
-not undo the new active profile.
+are detected. The configured service start and health check run before
+retiring obsolete isolated component files, for both ordinary and APT
+upgrades. Retirement rechecks recorded ownership, including offline profiles,
+and never uses a migrated global Cargo receipt to remove another tool.
+A readiness failure keeps the old files and receipts. Cleanup failure does
+not undo the new active profile; later operations do not infer deletion
+authority just because an old file is no longer claimed.
 
 On a machine without Rust, the dependency order installs Rustup in the
 selected Cargo home and its exact compiler channel before installing Cargo

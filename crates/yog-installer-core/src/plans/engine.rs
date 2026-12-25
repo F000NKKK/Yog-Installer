@@ -146,6 +146,12 @@ fn apply_inner(
             Transition::check_unscoped(catalog, &plan.changes, ctx.home)?;
             None
         };
+        let retirements = plan
+            .changes
+            .iter()
+            .filter(|change| is_deferred_retirement(catalog, plan, change))
+            .cloned()
+            .collect::<Vec<_>>();
         run(
             catalog,
             plan,
@@ -162,6 +168,16 @@ fn apply_inner(
         if let Some(transition) = transition {
             transition.start(ctx)?;
         }
+        super::retirement::retire(
+            catalog,
+            &retirements,
+            ctx,
+            plan.changes.len() - retirements.len(),
+            plan.changes.len(),
+        )
+        .map_err(|error| {
+            format!("Product and new profile updated; old component cleanup failed: {error}")
+        })?;
         Ok(())
     })();
     let cancelled = result.as_ref().is_err_and(|e| e == CANCELLED);
@@ -207,42 +223,14 @@ pub fn validate_plan(catalog: &Catalog, plan: &Plan, home: &yog_home::Home) -> R
     Ok(())
 }
 
-/// APT has committed its target profile and stopped the exact old service
-/// versions under the caller's maintenance lease. Reuse normal removal
-/// execution; do not touch an absent/external receipt.
-pub(crate) fn retire_after_apt(
-    catalog: &Catalog,
-    changes: &[Change],
-    ctx: &Context,
-) -> Result<(), String> {
-    let receipts = Components::read(&ctx.home.components_file())?;
-    if changes.iter().any(|change| {
-        !matches!(change, Change::Remove { .. }) || catalog.component(change.id()).is_none()
-    }) {
-        return Err("APT cleanup must only retire managed component instances.".into());
-    }
-    let changes = changes
-        .iter()
-        .filter(|change| {
-            receipts
-                .installed
-                .iter()
-                .any(|r| r.id == change.id() && r.version == change.version())
-        })
-        .cloned()
-        .collect();
-    let plan = Plan {
-        changes,
-        releases: BTreeMap::new(),
-        rust_toolchains: BTreeMap::new(),
-        compiler_conflicts: Vec::new(),
-        profile_versions: None,
-        profile_instances: None,
-        supported_components: None,
-        compatibility_releases: BTreeMap::new(),
-        ownership: None,
-    };
-    run(catalog, &plan, Mode::default(), false, ctx, None)
+/// Defer only dependency removal from a retained product profile, not uninstall.
+fn is_deferred_retirement(catalog: &Catalog, plan: &Plan, change: &Change) -> bool {
+    matches!(change, Change::Remove { .. })
+        && catalog.component(change.id()).is_some()
+        && plan
+            .ownership
+            .as_ref()
+            .is_some_and(|owner| owner.selection.is_some())
 }
 
 fn run(
@@ -268,7 +256,12 @@ fn run(
     }
     let file = ctx.home.components_file();
     let mut components = Components::read(&file)?;
-    for (i, change) in plan.changes.iter().enumerate() {
+    for (i, change) in plan
+        .changes
+        .iter()
+        .filter(|change| !is_deferred_retirement(catalog, plan, change))
+        .enumerate()
+    {
         ctx.cancel.check()?;
         let id = change.id();
         let the = item(catalog, id).ok_or_else(|| format!("{id} isn't in the catalog"))?;

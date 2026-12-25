@@ -102,7 +102,10 @@ case "$2" in
            if [ -f "$YOG_HOME/must-see-committed" ]; then
               grep -F '"2.0.0"' "$YOG_HOME/component-ownership.toml" >/dev/null || exit 14
            fi ;;
-    status) [ ! -f "$YOG_HOME/fail-health" ] || exit 13 ;;
+    status) [ ! -f "$YOG_HOME/fail-health" ] || exit 13
+            if [ -f "$YOG_HOME/must-see-old-worker" ]; then
+              [ -f "$(cat "$YOG_HOME/must-see-old-worker")" ] || exit 15
+            fi ;;
 esac
 "#
                 ),
@@ -836,4 +839,103 @@ fn same_version_external_watched_binding_change_restarts_only_selected_profile()
             "fixture.stable|1.0.0|services|status|--json|--require-ready|literal ; $value",
         ]
     );
+}
+
+#[test]
+fn old_worker_is_retired_only_after_new_health_succeeds() {
+    for fail_health in [false, true] {
+        let fixture = Fixture::new();
+        // Both profiles will retain their own exact tool versions.
+        Ownership::commit(&fixture.home, &ownership(NIGHTLY, "1.0.0", "2.0.0")).unwrap();
+        let old_worker = fixture
+            .home
+            .component_dir(ANALYZER, "1.0.0")
+            .join("bin/analyzer");
+        std::fs::write(
+            fixture.home.root().join("must-see-old-worker"),
+            old_worker.to_str().unwrap(),
+        )
+        .unwrap();
+        if fail_health {
+            fixture.marker("fail-health");
+        }
+        let mut update = plan("2.0.0", "2.0.0");
+        update.changes.push(Change::Remove {
+            id: ANALYZER.into(),
+            version: "1.0.0".into(),
+        });
+        let result = apply_scoped(
+            &fixture.catalog,
+            &update,
+            Mode::default(),
+            true,
+            &fixture.context(),
+            STABLE,
+        );
+        assert_eq!(result.is_err(), fail_health, "{result:?}");
+        assert_eq!(old_worker.is_file(), fail_health);
+        assert_eq!(
+            Components::read(&fixture.home.components_file())
+                .unwrap()
+                .installed
+                .iter()
+                .any(|receipt| receipt.id == ANALYZER && receipt.version == "1.0.0"),
+            fail_health,
+        );
+        assert_eq!(fixture.pin(STABLE, ANALYZER), ["2.0.0".into()].into());
+        assert_eq!(fixture.pin(NIGHTLY, ANALYZER), ["2.0.0".into()].into());
+    }
+}
+
+#[test]
+fn retirement_protects_recorded_offline_profile_and_external_receipt() {
+    for external in [false, true] {
+        let fixture = Fixture::new();
+        Ownership::commit(&fixture.home, &ownership(NIGHTLY, "1.0.0", "2.0.0")).unwrap();
+        let mut receipts = Components::read(&fixture.home.components_file()).unwrap();
+        let old = if external {
+            let path = fixture.home.root().join("global/bin/analyzer");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "outside isolated root").unwrap();
+            receipts.put(Installed {
+                id: ANALYZER.into(),
+                version: "1.0.0".into(),
+                path: path.clone(),
+            });
+            path
+        } else {
+            Ownership::commit(
+                &fixture.home,
+                &ownership("fixture.offline", "1.0.0", "1.0.0"),
+            )
+            .unwrap();
+            fixture
+                .home
+                .component_dir(ANALYZER, "1.0.0")
+                .join("bin/analyzer")
+        };
+        receipts.write(&fixture.home.components_file()).unwrap();
+        // Exercise the post-commit recheck without bypassing lifecycle's
+        // earlier rejection of removal under another active profile.
+        Ownership::commit(&fixture.home, &ownership(STABLE, "2.0.0", "2.0.0")).unwrap();
+        crate::plans::retirement::retire(
+            &fixture.catalog,
+            &[Change::Remove {
+                id: ANALYZER.into(),
+                version: "1.0.0".into(),
+            }],
+            &fixture.context(),
+            0,
+            1,
+        )
+        .unwrap();
+        assert!(old.is_file());
+        assert!(
+            Components::read(&fixture.home.components_file())
+                .unwrap()
+                .installed
+                .iter()
+                .any(|receipt| receipt.id == ANALYZER && receipt.version == "1.0.0")
+        );
+    }
 }
