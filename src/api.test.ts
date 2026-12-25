@@ -26,4 +26,10 @@ describe("apply request contract", () => {
       request: { product: "editor", selection, mode: "installWhileDownloading", keepDownloads: true, expectedFingerprint: "selected", intent: "modify" },
     });
   });
+  it("requests only the non-secret GitHub status contract", async () => {
+    vi.mocked(invokeCommand).mockResolvedValue("connected");
+    expect(await api.githubAuthStatus()).toBe("connected");
+    expect(invokeCommand).toHaveBeenCalledWith(installer.installer.githubAuthStatus);
+  });
+
 });

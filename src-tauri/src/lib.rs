@@ -60,6 +60,7 @@ pub fn run() -> tauri::Result<()> {
             Builder::<tauri::Wry>::new(INSTALLER.plugin)
                 .invoke_handler(tauri::generate_handler![
                     commands::snapshot,
+                    commands::github_auth_status,
                     commands::selection_of,
                     commands::plan,
                     commands::apply,

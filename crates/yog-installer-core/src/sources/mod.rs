@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod channel;
 pub mod channel_state;
 pub mod download;
+pub mod github_auth;
 pub mod http;
 pub mod latest;
 pub mod lifecycle;

@@ -7,6 +7,7 @@ pub const INSTALLER: Domain = Domain {
     plugin: "yog-installer",
     commands: &[
         "snapshot",
+        "github_auth_status",
         "selection_of",
         "plan",
         "apply",

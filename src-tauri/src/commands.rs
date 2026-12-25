@@ -93,6 +93,11 @@ async fn blocking<T: Send + 'static>(
 }
 
 #[tauri::command]
+pub async fn github_auth_status() -> Result<yog_installer_core::github_auth::Status, String> {
+    blocking(|| Ok(yog_installer_core::github_auth::status())).await
+}
+
+#[tauri::command]
 pub async fn snapshot(
     app: AppHandle,
     state: Shared<'_>,

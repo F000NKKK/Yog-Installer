@@ -14,6 +14,6 @@ pub use plans::{
     compat, engine, fingerprint, lifecycle, operation, overview, ownership, progress, selection,
     version_choices, versioned,
 };
-pub use sources::{catalog, channel, channel_state, download, http, latest, releases};
+pub use sources::{catalog, channel, channel_state, download, github_auth, http, latest, releases};
 
 pub mod install;

@@ -5,6 +5,8 @@ import { events, installer } from "./host.generated";
 /** Localized display text is supplied by each catalog entry's owning repository. */
 export type LocalizedTexts = Record<string, { name?: string; description?: string }>;
 
+export type GithubAuthStatus = "environment" | "connected" | "anonymous" | "cliMissing" | "unverified" | "insecure";
+
 /** `overview::ProductView` — a product card. */
 export interface Product {
   id: string;
@@ -176,6 +178,7 @@ export interface SelfUpdateProgress {
 }
 
 export const api = {
+  githubAuthStatus: () => invokeCommand<GithubAuthStatus>(installer.installer.githubAuthStatus),
   snapshot: (refresh: boolean) => invokeCommand<Snapshot>(installer.installer.snapshot, { refresh }),
   selectionOf: (product: string) => invokeCommand<Selection>(installer.installer.selectionOf, { product }),
   plan: (product: string, selection: Selection, intent: PlanIntent = "modify") => invokeCommand<PlanView>(installer.installer.plan, { product, selection, intent }),

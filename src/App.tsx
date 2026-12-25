@@ -28,6 +28,7 @@ export default function App() {
   const [settings, setSettings] = usePersisted<ModifySettings>("modify.settings", DEFAULT_SETTINGS);
   const [selfUpdateLater, setSelfUpdateLater] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [checkingGithub, setCheckingGithub] = useState(false);
   const [updatingApt, setUpdatingApt] = useState(false);
 
   const load = useCallback((refresh: boolean) => {
@@ -125,6 +126,34 @@ export default function App() {
     }
   }
 
+  async function checkGithub() {
+    setCheckingGithub(true);
+    try {
+      const status = await api.githubAuthStatus();
+      if (status === "connected" || status === "environment") {
+        notify({ message: status === "connected" ? t("GitHub secure account connected.") : t("GitHub environment token configured.") });
+        const refreshed = await api.snapshot(true);
+        setSnapshot(refreshed);
+        setError(null);
+      } else {
+        notify({ message: status === "cliMissing"
+          ? t("GitHub CLI is not installed. Public downloads remain available.")
+          : status === "insecure"
+            ? t("GitHub credentials are not in the system credential store. Public access remains active.")
+            : status === "anonymous"
+              ? t("No GitHub account is connected. Public access remains active.")
+              : t("GitHub authentication could not be verified. Public access remains active.") });
+        if (status === "anonymous" || status === "insecure") {
+          notify({ message: t("Set up the system credential store and sign in using the official GitHub CLI, then select Connect GitHub account again. The CLI may fall back to plaintext if secure storage is unavailable.") });
+        }
+      }
+    } catch (e) {
+      notify({ level: "error", message: installerError(e) });
+    } finally {
+      setCheckingGithub(false);
+    }
+  }
+
   return (
     <div className="yi-app">
       <TitleBar notifications={snapshot?.problems ?? []} />
@@ -144,7 +173,10 @@ export default function App() {
           {t("Available")}
         </Tab>
         <span className="yi-tabs-spacer" />
-        <Button variant="ghost" disabled={busy || checking} onClick={() => void checkForUpdates()}>
+        <Button variant="ghost" disabled={busy || checkingGithub || checking} onClick={() => void checkGithub()}>
+          {checkingGithub ? t("Checking GitHub…") : t("Connect GitHub account")}
+        </Button>
+        <Button variant="ghost" disabled={busy || checking || checkingGithub} onClick={() => void checkForUpdates()}>
           {checking ? t("Checking for updates…") : t("Check for updates")}
         </Button>
       </nav>

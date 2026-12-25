@@ -4,6 +4,7 @@
 export const installer = {
   installer: {
     snapshot: { plugin: "yog-installer", command: "snapshot" },
+    githubAuthStatus: { plugin: "yog-installer", command: "github_auth_status" },
     selectionOf: { plugin: "yog-installer", command: "selection_of" },
     plan: { plugin: "yog-installer", command: "plan" },
     apply: { plugin: "yog-installer", command: "apply" },

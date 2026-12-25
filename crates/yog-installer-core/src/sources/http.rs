@@ -4,7 +4,8 @@
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+use substrate_lock::Locked;
 
 /// How the Installer introduces itself (GitHub's API wants one).
 const USER_AGENT: &str = concat!("yog-installer/", env!("CARGO_PKG_VERSION"));
@@ -23,6 +24,8 @@ pub(crate) fn agent() -> &'static ureq::Agent {
             .user_agent(USER_AGENT)
             // Statuses are read, not raised: 304 and a rate limit are answers.
             .http_status_as_error(false)
+            // Authorization never follows redirects, even to another GitHub host.
+            .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
             .build()
             .into()
     })
@@ -37,25 +40,18 @@ pub fn set_cache(dir: PathBuf) {
     let _ = CACHE.set(dir.join(HTTP_CACHE));
 }
 
-/// A GitHub token, when this machine has one: `GITHUB_TOKEN`, else the GitHub
-/// CLI's (`gh auth token`). It lifts the limit from 60 requests an hour to 5000.
-fn github_token() -> Option<&'static str> {
-    static TOKEN: OnceLock<Option<String>> = OnceLock::new();
+/// Cache only in memory. An explicit auth refresh clears even a cached absence.
+static TOKEN: Mutex<Option<Option<String>>> = Mutex::new(None);
+
+fn github_token() -> Option<String> {
     TOKEN
-        .get_or_init(|| {
-            std::env::var("GITHUB_TOKEN")
-                .ok()
-                .filter(|t| !t.is_empty())
-                .or_else(|| {
-                    let out = substrate_process::command(crate::machine::platform::exe("gh"))
-                        .args(["auth", "token", "--hostname", "github.com"])
-                        .output()
-                        .ok()?;
-                    let token = String::from_utf8(out.stdout).ok()?.trim().to_string();
-                    (out.status.success() && !token.is_empty()).then_some(token)
-                })
-        })
-        .as_deref()
+        .locked()
+        .get_or_insert_with(|| super::github_auth::resolve().1)
+        .clone()
+}
+
+pub(crate) fn replace_github_token(token: Option<String>) {
+    *TOKEN.locked() = Some(token);
 }
 
 /// A cached answer: its ETag and its body.

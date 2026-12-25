@@ -269,3 +269,21 @@ defaults and derived constraints; Modify retains the chosen versions. An
 explicit version checkbox edit or Pin version action fixes that component's
 selected versions. Receipts predating automatic provenance retain their exact
 pins conservatively; the Installer never guesses whether the user made them.
+
+### Optional GitHub authentication
+
+Public releases remain available without login. The **Connect GitHub account**
+action refreshes an explicitly supplied `GITHUB_TOKEN` or an existing GitHub
+CLI account whose active credential is verified to reside in the OS keyring.
+The Installer does not initiate `gh auth login`, since the official CLI can
+fall back to a plain-text file if a secure credential store is unavailable.
+Set up the OS credential store first, then authenticate with the official
+GitHub CLI externally and verify its credential source before reconnecting.
+If the installed CLI lacks `gh auth status --json hosts --active --no-refresh`
+or `gh auth token --user ... --no-refresh` (for example, GitHub CLI 2.46),
+authentication is not assumed; update the CLI rather than bypassing verification.
+The Installer does not create an OAuth application, open a sign-in browser,
+store credentials, or automatically sign the user out. No token is written to an Installer file or
+returned to the frontend. Authorization is restricted to the public
+`api.github.com` HTTPS API and never forwarded across redirects.
+See [official CLI documentation](https://cli.github.com/manual/gh_auth_login).
