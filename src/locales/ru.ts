@@ -14,6 +14,8 @@ export const ru = {
   "Missing archive installation path": "В записи установки архива отсутствует путь",
   "Missing or linked archive installation directory": "Каталог установки архива отсутствует или является ссылкой",
   "{component} {version}: incomplete archive ({details}). Repair or choose an available version.": "{component} {version}: неполный архив ({details}). Восстановите или выберите доступную версию.",
+  "HTTP {status}: request limit reached. Retry after {seconds} seconds. Source: {source}": "HTTP {status}: достигнут лимит запросов. Повторите через {seconds} с. Источник: {source}",
+  "HTTP {status}: request limit reached. Retry later. Source: {source}": "HTTP {status}: достигнут лимит запросов. Повторите позже. Источник: {source}",
   "Not available for new installation": "Недоступно для новой установки",
   "Yog Installer": "Yog Installer",
   Notifications: "Уведомления",

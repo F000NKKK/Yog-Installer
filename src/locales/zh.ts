@@ -10,6 +10,8 @@ export const zh = {
   "Missing archive installation path": "缺少归档安装路径",
   "Missing or linked archive installation directory": "归档安装目录不存在或为链接",
   "{component} {version}: incomplete archive ({details}). Repair or choose an available version.": "{component} {version}：归档不完整（{details}）。请修复或选择可用版本。",
+  "HTTP {status}: request limit reached. Retry after {seconds} seconds. Source: {source}": "HTTP {status}：请求次数已达上限。请在 {seconds} 秒后重试。来源：{source}",
+  "HTTP {status}: request limit reached. Retry later. Source: {source}": "HTTP {status}：请求次数已达上限。请稍后重试。来源：{source}",
   "Not available for new installation": "不可用于新安装",
   "Yog Installer": "Yog 安装程序",
   "Notifications": "通知",

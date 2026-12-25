@@ -2,6 +2,8 @@ import { isBackendMessage, messageText, t } from "substrate-platform-ui";
 import { ru } from "./ru";
 
 const FORMATTED_ERRORS = [
+  [/^([\s\S]+): HTTP (\d+ [^;]+); rate limited, retry after (\d+) seconds$/, "HTTP {status}: request limit reached. Retry after {seconds} seconds. Source: {source}", ["source", "status", "seconds"]],
+  [/^([\s\S]+): HTTP (\d+ [^;]+); rate limited, retry later$/, "HTTP {status}: request limit reached. Retry later. Source: {source}", ["source", "status"]],
   [/^(\S+) (\S+): ([\s\S]+)\. Repair or choose an available version\.$/, "{component} {version}: incomplete archive ({details}). Repair or choose an available version.", ["component", "version", "details"]],
   [/^(\S+) (\S+): exact release metadata is unavailable\.$/, "{component} {version}: exact release metadata is unavailable.", ["component", "version"]],
   [/^(\S+) (\S+): release metadata is missing\.$/, "{component} {version}: release metadata is missing.", ["component", "version"]],
