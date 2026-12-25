@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.3]
+
+- Preserve executable permissions when extracting ZIP packages on Unix.
+- Distinguish GitHub authentication, rate limiting, HTTP failures and connection errors.
+- Reconnect an existing verified GitHub CLI account or explicitly configured environment token without restarting the Installer. Public downloads remain available without authentication.
+
+[Release notes](docs/releases/2.1.3.md).
+
 ## [2.1.2]
 
 - Offer the latest supported minor and patch in each major; retain installed and exact selected versions.

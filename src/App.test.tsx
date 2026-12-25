@@ -19,7 +19,7 @@ it("uses the optional account connection entrypoint and refreshes only on a veri
   const settings = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
   settings.IS_REACT_ACT_ENVIRONMENT = true;
   setLocale("en");
-  const snapshot: Snapshot = { version: "2.1.2", home: "/home/dev/.yog", cache: "/tmp", products: [], components: [], groups: [], workloads: [], productWorkloads: [], installerUpdate: null, pending: null, news: [], problems: [] };
+  const snapshot: Snapshot = { version: "2.1.3", home: "/home/dev/.yog", cache: "/tmp", products: [], components: [], groups: [], workloads: [], productWorkloads: [], installerUpdate: null, pending: null, news: [], problems: [] };
   const read = vi.spyOn(api, "snapshot").mockResolvedValue(snapshot);
   vi.spyOn(api, "onProgress").mockResolvedValue(() => {});
   const auth = vi.spyOn(api, "githubAuthStatus").mockResolvedValueOnce("insecure").mockResolvedValueOnce("connected");
