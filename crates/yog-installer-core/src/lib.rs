@@ -12,7 +12,7 @@ pub use itself::{selfinstall, selfupdate};
 pub use machine::{apt, detect, platform};
 pub use plans::{
     compat, engine, fingerprint, lifecycle, operation, overview, ownership, progress, selection,
-    versioned,
+    version_choices, versioned,
 };
 pub use sources::{catalog, channel, channel_state, download, http, latest, releases};
 

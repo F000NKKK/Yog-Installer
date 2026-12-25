@@ -193,6 +193,7 @@ export const zh = {
   "Maintenance directory is not the selected profile directory.": "维护目录与所选配置的目录不一致。",
   "Maintenance lock is not a regular file.": "维护锁不是普通文件。",
   "Missing lifecycle contract.": "缺少服务生命周期管理约定。",
+  "Only managed component removals can retire.": "只有受管理组件的移除操作才能延迟清理。",
   "Service lifecycle profile is not a catalog product.": "服务生命周期配置不对应目录中的产品。",
   "Service lifecycle target does not match its own profile.": "服务生命周期目标与所属配置不一致。",
   "The service profile does not match the installation plan.": "服务配置与安装计划不一致。",

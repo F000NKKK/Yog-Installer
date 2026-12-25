@@ -200,6 +200,7 @@ export const ru = {
   "Maintenance directory is not the selected profile directory.": "Каталог обслуживания не соответствует выбранному профилю.",
   "Maintenance lock is not a regular file.": "Файл блокировки обслуживания не является обычным файлом.",
   "Missing lifecycle contract.": "Не задан контракт управления жизненным циклом службы.",
+  "Only managed component removals can retire.": "В отложенное удаление можно включать только управляемые компоненты.",
   "Service lifecycle profile is not a catalog product.": "Профиль службы не соответствует продукту из каталога.",
   "Service lifecycle target does not match its own profile.": "Целевой компонент службы не соответствует своему профилю.",
   "The service profile does not match the installation plan.": "Профиль службы не соответствует плану установки.",

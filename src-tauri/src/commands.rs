@@ -70,7 +70,7 @@ pub struct PlanView {
     supported_components: Option<BTreeMap<String, String>>,
     resolved_instances: BTreeMap<String, std::collections::BTreeSet<String>>,
     derived_versions: BTreeMap<String, std::collections::BTreeSet<String>>,
-    version_choices: BTreeMap<String, yog_installer_core::plans::version_choices::VersionChoices>,
+    version_choices: BTreeMap<String, yog_installer_core::version_choices::VersionChoices>,
     download_bytes: u64,
     conflicts: Vec<Conflict>,
     compatibility_error: Option<String>,
@@ -167,7 +167,7 @@ struct PreparedPlan {
     channel: Arc<ChannelSnapshot>,
     plan: Plan,
     reasons: BTreeMap<String, Why>,
-    version_choices: BTreeMap<String, yog_installer_core::plans::version_choices::VersionChoices>,
+    version_choices: BTreeMap<String, yog_installer_core::version_choices::VersionChoices>,
 }
 
 /// What installing `selection` for `product` takes.
