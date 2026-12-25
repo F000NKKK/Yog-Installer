@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.4]
+
+- Recognize existing securely stored GitHub CLI accounts across supported older and current CLI versions.
+- Find the host GitHub CLI outside the AppImage mount and common desktop executable locations.
+- Distinguish missing/unsupported CLI, reauthentication, connection and locked credential-store failures without exposing credentials.
+
+[Release notes](docs/releases/2.1.4.md).
+
 ## [2.1.3]
 
 - Preserve executable permissions when extracting ZIP packages on Unix.
