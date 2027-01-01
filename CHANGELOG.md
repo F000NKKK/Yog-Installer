@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.2.0]
+
+- Update Substrate Data and its schema derive to 0.4.3, retaining the existing modular platform and APT lock-wait behavior.
+
+[Release notes](docs/releases/2.2.0.md).
+
 ## [2.1.5]
 
 - Wait up to five minutes for the Linux APT package database to become available instead of immediately failing during automatic updates.

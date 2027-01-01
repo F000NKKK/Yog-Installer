@@ -3282,9 +3282,9 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "substrate-data"
-version = "0.4.0"
+version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14895c45697c0f2ee016873a64a15d874bc3ee05a5951eddd7790fc83e7234d7"
+checksum = "74739725a14d0c2bfade146829738eb4bb6eb1f564008623338c33a9cc0b3351"
 dependencies = [
  "base64 0.23.1",
  "bumpalo",
@@ -3297,9 +3297,9 @@ dependencies = [
 
 [[package]]
 name = "substrate-data-derive"
-version = "0.4.0"
+version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "292106cec0bbb795c0302f481aeafa0a9b0589836a5664daf55aac722eba4cfd"
+checksum = "2d6d40020b6ee3b1397d7825d4405a7dc6ec75cb3c8398be888afc7af1fa1f38"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -5116,7 +5116,7 @@ dependencies = [
 
 [[package]]
 name = "yog-installer"
-version = "2.1.5"
+version = "2.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5138,7 +5138,7 @@ dependencies = [
 
 [[package]]
 name = "yog-installer-core"
-version = "2.1.5"
+version = "2.2.0"
 dependencies = [
  "dirs",
  "flate2",
