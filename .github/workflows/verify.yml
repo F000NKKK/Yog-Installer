@@ -74,6 +74,9 @@ jobs:
         env:
           YOG_NATIVE_WORKER_BIN: ${{ github.workspace }}/managed-loader/rust/target/debug
         run: cargo test --locked -p yog-installer-core --test managed_services -- --ignored --nocapture
+      - name: APT frontend lock regression (disposable package database)
+        working-directory: yog/Yog-Installer
+        run: python3 .github/scripts/test-apt-lock.py
       - name: Debian package install and removal regression
         working-directory: yog/Yog-Installer
         run: bash .github/scripts/test-native-packages.sh

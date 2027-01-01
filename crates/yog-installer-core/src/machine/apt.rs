@@ -12,7 +12,17 @@ use super::detect::{Found, RealSystem, System};
 const STATUS_QUERY: &str = "-f=${db:Status-Status}\t${Version}\n";
 const APT_GET: &str = "/usr/bin/apt-get";
 const PKEXEC: &str = "/usr/bin/pkexec";
-const UPGRADE: &[&str] = &["--only-upgrade", "--no-remove", "--assume-yes", "install"];
+// Let APT acquire the actual dpkg lock, including races with unattended
+// upgrades. A bounded wait avoids hanging indefinitely and never removes
+// lock files or interrupts the process that owns them.
+const UPGRADE: &[&str] = &[
+    "-o",
+    "DPkg::Lock::Timeout=300",
+    "--only-upgrade",
+    "--no-remove",
+    "--assume-yes",
+    "install",
+];
 
 /// Only a descriptor with safe identifiers and an asset for the current host.
 pub(crate) fn descriptor(product: &Product) -> Option<(&str, &SystemPackage, &DebianPackage)> {
@@ -188,11 +198,14 @@ pub fn upgrade(
     }
 }
 
+fn upgrade_command(target: &Path) -> std::process::Command {
+    let mut command = substrate_process::command(Path::new(PKEXEC));
+    command.arg(APT_GET).args(UPGRADE).arg(target);
+    command
+}
+
 pub(super) fn install(target: &Path) -> Result<(), String> {
-    let output = substrate_process::command(Path::new(PKEXEC))
-        .arg(APT_GET)
-        .args(UPGRADE)
-        .arg(target)
+    let output = upgrade_command(target)
         .output()
         .map_err(|error| error.to_string())?;
     if output.status.success() {
@@ -204,5 +217,31 @@ pub(super) fn install(target: &Path) -> Result<(), String> {
             output.status,
             detail.trim()
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_upgrade_sources_wait_for_dpkg_without_changing_the_exact_target() {
+        for target in ["yog-idle=2.12.4", "/tmp/Yog IDLE.deb"] {
+            let command = upgrade_command(Path::new(target));
+            assert_eq!(command.get_program(), PKEXEC);
+            assert_eq!(
+                command.get_args().collect::<Vec<_>>(),
+                [
+                    APT_GET,
+                    "-o",
+                    "DPkg::Lock::Timeout=300",
+                    "--only-upgrade",
+                    "--no-remove",
+                    "--assume-yes",
+                    "install",
+                    target,
+                ]
+            );
+        }
     }
 }

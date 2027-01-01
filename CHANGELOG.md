@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.5]
+
+- Wait up to five minutes for the Linux APT package database to become available instead of immediately failing during automatic updates.
+- Show the bounded wait in the upgrade progress message. Never remove lock files or interrupt another package manager.
+- Verify timeout and successful lock acquisition with a disposable APT database.
+
+[Release notes](docs/releases/2.1.5.md).
+
 ## [2.1.4]
 
 - Recognize existing securely stored GitHub CLI accounts across supported older and current CLI versions.

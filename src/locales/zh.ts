@@ -111,7 +111,7 @@ export const zh = {
   "Managed by APT": "由 APT 管理",
   "Update from GitHub": "从 GitHub 更新",
   "Download {product} {version} from the official GitHub release and upgrade the installed package with APT?": "是否从 GitHub 官方发行版下载 {product} {version}，并使用 APT 更新已安装的软件包？",
-  "Updating through APT…": "正在通过 APT 更新…",
+  "Updating through APT (waiting up to 5 minutes if busy)…": "正在通过 APT 更新（若软件包管理器正忙，最多等待 5 分钟）…",
   "catalog: Rust toolchain and components must use the same channel": "目录：Rust 工具链和组件必须使用同一发行渠道。",
   "Language": "语言",
   "Follow system language": "跟随系统语言",
