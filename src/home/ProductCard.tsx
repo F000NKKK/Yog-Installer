@@ -44,7 +44,7 @@ export function ProductCard({ product, op, busy, updatingApt = false, actions }:
           </div>
         )}
         {!installed && product.latest === null && <p className="yi-muted">{t("No compatible product release is available.")}</p>}
-        {updatingApt && <p role="status">{t("Updating through APT (waiting up to 5 minutes if busy)…")}</p>}
+        {updatingApt && <p role="status">{t("Updating through APT…")}</p>}
         {op && <OperationProgress op={op} onPause={actions.onPause} onDismiss={actions.onDismiss} />}
       </div>
       <div className="yi-card-actions">

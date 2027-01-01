@@ -118,7 +118,7 @@ export const ru = {
   "Managed by APT": "Управляется APT",
   "Update from GitHub": "Обновить из GitHub",
   "Download {product} {version} from the official GitHub release and upgrade the installed package with APT?": "Скачать {product} {version} из официального релиза GitHub и обновить установленный пакет через APT?",
-  "Updating through APT (waiting up to 5 minutes if busy)…": "Обновление через APT (если менеджер занят, ожидание до 5 минут)…",
+  "Updating through APT…": "Обновление через APT…",
   "catalog: Rust toolchain and components must use the same channel": "Каталог: набор инструментов Rust и компоненты должны использовать один канал.",
   "Language": "Язык",
   "Follow system language": "Как в системе",

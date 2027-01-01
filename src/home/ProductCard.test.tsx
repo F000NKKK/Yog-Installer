@@ -23,13 +23,13 @@ const actions: ProductActions = {
   onRepair: action, onPause: action, onCancel: action, onDismiss: action,
 };
 
-function card(latest: string | null, aptManaged = true, aptFromGithub = false) {
+function card(latest: string | null, aptManaged = true, aptFromGithub = false, updatingApt = false) {
   const product: Product = {
     id: "yog.idle", name: "Yog IDLE", description: "IDE",
     installed: "2.5.0", latest, updateAvailable: latest !== null,
     aptManaged, aptFromGithub, notesUrl: null, program: "/usr/bin/yog-idle", size: null, icon: null,
   };
-  return renderToStaticMarkup(<ProductCard product={product} op={null} busy={false} actions={actions} />);
+  return renderToStaticMarkup(<ProductCard product={product} op={null} busy={updatingApt} updatingApt={updatingApt} actions={actions} />);
 }
 
 describe("system Yog IDLE", () => {
@@ -40,6 +40,14 @@ describe("system Yog IDLE", () => {
     expect(html).not.toContain(">Install</button>");
     expect(html).not.toContain(">Update</button>");
     expect(html).not.toContain(">More");
+  });
+
+  it("shows a concise status while APT is updating", () => {
+    const html = card("2.5.1-1", true, false, true);
+    expect(html).toContain('<p role="status">Updating through APT…</p>');
+    expect(html).not.toContain("5 minutes");
+    expect(html).toContain('<button disabled="">Update</button>');
+    expect(html).toContain('<button disabled="">Launch</button>');
   });
 
   it("offers an update only when there is an APT candidate", () => {
